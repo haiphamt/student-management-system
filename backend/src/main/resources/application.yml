@@ -1,0 +1,29 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: student-management-system
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/student_management?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${DB_USERNAME:qlhs}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
+
+security:
+  jwt:
+    secret-key: ${JWT_SECRET}
+    expiration-time: ${JWT_EXPIRATION_MS:3600000}
+
+app:
+  cors:
+    origins: ${CORS_ORIGINS:http://localhost:5174,http://127.0.0.1:5174}

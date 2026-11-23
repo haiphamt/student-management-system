@@ -1,0 +1,71 @@
+import client from "./client";
+import { read } from "./requests";
+import type {
+  PageWrapper,
+  ResponseWrapper,
+  Student,
+} from "../types";
+
+export interface StudentPayload {
+  name: string;
+  gender: Student["gender"];
+  dob: string;
+  email: string;
+  address: string;
+  status: Student["status"];
+  admittedOn?: string;
+}
+
+export interface StudentResult {
+  id: number;
+  name: string;
+  className: string | null;
+  semester1: number | null;
+  semester2: number | null;
+}
+
+export function searchStudentResults(params: { schoolYearId: number; page: number; size: number; keyword: string }) {
+  return read<{ content: StudentResult[]; totalItems: number }>("/v1/workflow/students/search", params);
+}
+
+export async function getStudents(params: {
+  page?: number;
+  size?: number;
+  keyword?: string;
+}): Promise<PageWrapper<Student>> {
+  const { data } = await client.get<ResponseWrapper<PageWrapper<Student>>>(
+    "/v1/student",
+    { params }
+  );
+  return data.data;
+}
+
+export async function getStudentById(id: number): Promise<Student> {
+  const { data } = await client.get<ResponseWrapper<Student>>(
+    `/v1/student/${id}`
+  );
+  return data.data;
+}
+
+export async function addStudent(payload: StudentPayload): Promise<Student> {
+  const { data } = await client.post<ResponseWrapper<Student>>(
+    "/v1/student",
+    payload
+  );
+  return data.data;
+}
+
+export async function updateStudent(
+  id: number,
+  payload: StudentPayload
+): Promise<Student> {
+  const { data } = await client.put<ResponseWrapper<Student>>(
+    `/v1/student/${id}`,
+    payload
+  );
+  return data.data;
+}
+
+export async function deleteStudent(id: number): Promise<void> {
+  await client.delete(`/v1/student/${id}`);
+}

@@ -1,0 +1,94 @@
+import { Alert, Button, Col, Descriptions, Empty, Modal, Popconfirm, Row, Select, Space, Table, message } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { useCallback, useState } from "react";
+import dayjs from "dayjs";
+import { getPublication, getReport, getWorkflow, publishReport, semesterLabel, type ReportRow } from "../api/workflow";
+import { problem } from "../api/requests";
+import { can } from "../auth/access";
+import { useSession } from "../auth/context";
+import PageCard from "../components/PageCard";
+import { useRemote } from "../components/useRemote";
+
+const columns: ColumnsType<ReportRow> = [
+  { title: "Lớp", dataIndex: "className" },
+  { title: "Sĩ số", dataIndex: "total", align: "right" },
+  { title: "Số đạt", dataIndex: "passed", align: "right" },
+  { title: "Tỷ lệ đạt", render: (_, row) => row.total > 0 ? `${Number(row.rate).toFixed(2)}%` : "–", align: "right" },
+  { title: "Thiếu điểm", dataIndex: "missing", align: "right" },
+];
+
+export default function ReportPage({ bySubject }: { bySubject: boolean }) {
+  const { actor } = useSession();
+  const [semester, setSemester] = useState<number>();
+  const [subject, setSubject] = useState<number>();
+  const [classTerm, setClassTerm] = useState<number>();
+  const [selectedPublication, setSelectedPublication] = useState<number>();
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [messages, holder] = message.useMessage();
+  const context = useRemote(getWorkflow, "Không tải được danh mục báo cáo");
+  const complete = semester != null && (!bySubject || subject != null);
+  const selection = useCallback(() => ({ semesterId: semester!, semesterSubjectId: bySubject ? subject : undefined, classTermId: classTerm }), [semester, bySubject, subject, classTerm]);
+  const load = useCallback(() => getReport(selection()), [selection]);
+  const loadArchive = useCallback(() => getPublication(selectedPublication!), [selectedPublication]);
+  const report = useRemote(complete ? load : null, "Không tải được báo cáo", revision);
+  const archive = useRemote(selectedPublication != null ? loadArchive : null, "Không tải được bản phát hành");
+  const title = bySubject ? "BM5.1 · Báo cáo tổng kết môn" : "BM5.2 · Báo cáo tổng kết học kỳ";
+  const semesterText = context.value?.semesters.find((s) => s.id === semester);
+  const subjectText = bySubject ? context.value?.subjects.find((s) => s.id === subject)?.name : undefined;
+  const classText = context.value?.classes.find((c) => c.id === classTerm)?.name;
+  const meta = [semesterText && semesterLabel(semesterText), subjectText, classText].filter(Boolean).join(" · ");
+
+  async function publish() {
+    if (!report.value?.ready) return;
+    setSaving(true);
+    try {
+      await publishReport(selection());
+      setRevision((old) => old + 1);
+      messages.success("Đã lưu bản phát hành báo cáo");
+    } catch (error) {
+      messages.error(problem(error, "Không phát hành được báo cáo"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <PageCard title={title}>
+    {holder}
+    <div className="print-hide">
+      <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+        <Col xs={24} sm={8}><label htmlFor="report-semester">Học kỳ</label><Select id="report-semester" style={{ width: "100%" }} value={semester} placeholder="Chọn học kỳ" loading={context.loading} options={context.value?.semesters.map((s) => ({ value: s.id, label: semesterLabel(s) }))} onChange={(id) => { setSemester(id); setSubject(undefined); setClassTerm(undefined); }} /></Col>
+        {bySubject && <Col xs={24} sm={8}><label htmlFor="report-subject">Môn học</label><Select id="report-subject" style={{ width: "100%" }} value={subject} placeholder="Chọn môn" disabled={semester == null} options={context.value?.subjects.filter((s) => s.semesterId === semester).map((s) => ({ value: s.id, label: s.name }))} onChange={setSubject} /></Col>}
+        <Col xs={24} sm={8}><label htmlFor="report-class">Lớp</label><Select id="report-class" style={{ width: "100%" }} value={classTerm} placeholder="Tất cả các lớp" allowClear disabled={semester == null} options={context.value?.classes.filter((c) => c.semesterId === semester).map((c) => ({ value: c.id, label: c.name }))} onChange={setClassTerm} /></Col>
+      </Row>
+      {(context.error || report.error) && <Alert title={context.error || report.error} type="error" showIcon style={{ marginBottom: 12 }} />}
+      {report.value && !report.value.ready && <Alert title="Chưa đủ điều kiện phát hành báo cáo" description="Kiểm tra cột Thiếu điểm và trạng thái chốt điểm." type="warning" showIcon style={{ marginBottom: 12 }} />}
+      {report.value && <Space wrap style={{ marginBottom: 14 }}>
+        {can(actor, "REPORT_PUBLISH") && <Popconfirm title="Lưu bản báo cáo chính thức?" disabled={!report.value.ready} onConfirm={publish}><Button type="primary" disabled={!report.value.ready} loading={saving}>Phát hành báo cáo</Button></Popconfirm>}
+        <Button onClick={() => window.print()}>In báo cáo</Button>
+      </Space>}
+    </div>
+    {complete ? <div className="report-print">
+      {report.value && <p><strong>{meta}</strong> · Ngày dữ liệu: {dayjs(report.value.asOf).format("DD/MM/YYYY")}</p>}
+      <Table<ReportRow> rowKey="classTermId" loading={report.loading} dataSource={report.value?.rows ?? []} columns={columns} size="small" scroll={{ x: "max-content" }} pagination={false} />
+    </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={bySubject ? "Chọn học kỳ và môn để xem báo cáo" : "Chọn học kỳ để xem báo cáo"} />}
+    {(report.value?.publications.length ?? 0) > 0 && <div className="print-hide" style={{ marginTop: 16 }}>
+      <h3>Bản phát hành</h3>
+      <Table rowKey="id" size="small" pagination={{ pageSize: 6 }} dataSource={report.value?.publications ?? []} scroll={{ x: "max-content" }} columns={[
+        { title: "Mã bản", dataIndex: "id" },
+        { title: "Phát hành lúc", render: (_, row) => dayjs(row.publishedAt).format("DD/MM/YYYY HH:mm") },
+        { title: "Bản trước", render: (_, row) => row.previousPublicationId ?? "–" },
+        { title: "Đơn sửa điểm", render: (_, row) => row.changes.length },
+        { title: "Chi tiết", render: (_, row) => <Button type="link" onClick={() => setSelectedPublication(row.id)}>Xem bản lưu</Button> },
+      ]} />
+    </div>}
+    <Modal title={selectedPublication != null ? `Bản phát hành #${selectedPublication}` : "Bản phát hành"} open={selectedPublication != null} width={830} onCancel={() => setSelectedPublication(undefined)} footer={<Button onClick={() => setSelectedPublication(undefined)}>Đóng</Button>}>
+      {archive.error && <Alert title={archive.error} type="error" showIcon />}
+      {archive.value && <Descriptions size="small" column={1} items={[{ key: "time", label: "Phát hành lúc", children: dayjs(archive.value.publishedAt).format("DD/MM/YYYY HH:mm") }, { key: "previous", label: "Bản trước", children: archive.value.previousPublicationId ?? "–" }]} />}
+      <Table<ReportRow> rowKey="classTermId" loading={archive.loading} dataSource={archive.value?.rows ?? []} columns={columns} size="small" scroll={{ x: "max-content" }} pagination={false} />
+      {(archive.value?.changes.length ?? 0) > 0 && <><h3>Điều chỉnh điểm trong bản này</h3><Table rowKey="requestId" size="small" dataSource={archive.value?.changes ?? []} pagination={false} columns={[
+        { title: "Đơn sửa điểm", dataIndex: "requestId" }, { title: "Điểm trước", dataIndex: "oldScore" }, { title: "Điểm sau", dataIndex: "newScore" },
+      ]} /></>}
+    </Modal>
+  </PageCard>;
+}

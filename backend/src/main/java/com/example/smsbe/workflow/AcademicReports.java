@@ -1,0 +1,286 @@
+package com.example.smsbe.workflow;
+
+import com.example.smsbe.access.Access;
+import com.example.smsbe.access.Access.Actor;
+import com.example.smsbe.workflow.AcademicWorkflow.Semester;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static com.example.smsbe.workflow.AcademicWorkflow.bad;
+import static com.example.smsbe.workflow.AcademicWorkflow.conflict;
+
+@Service
+public class AcademicReports {
+    public record Scope(int semesterId, Integer semesterSubjectId, Integer classTermId) { }
+    public record ResultRow(int classTermId, String className, int total, int passed, BigDecimal rate, int missing) { }
+    public record Summary(int semesterId, Integer semesterSubjectId, Integer classTermId, boolean ready,
+                          LocalDateTime asOf, List<ResultRow> rows, List<Map<String,Object>> publications) { }
+    public record Archive(int id, int semesterId, Integer semesterSubjectId, Integer classTermId,
+                          LocalDateTime asOf, LocalDateTime publishedAt, Integer previousPublicationId,
+                          List<ResultRow> rows, List<Map<String,Object>> changes) { }
+    public record StudentResult(int id, String name, String className, BigDecimal semester1, BigDecimal semester2) { }
+    public record StudentSearch(List<StudentResult> content, long totalItems) { }
+    record Pupil(int id, String name) { }
+    record StudentRoom(int term, int roomId, String roomName, int semesterId) { }
+    record Subject(int id, BigDecimal weight) { }
+    record Room(int id, String name) { }
+    record Mark(int studentId, int subjectId, int typeId, BigDecimal weight, BigDecimal score, boolean locked) { }
+    record Weighted(BigDecimal value, BigDecimal weight) { }
+    record Prior(int id, LocalDateTime publishedAt) { }
+
+    private static final MathContext PRECISION=MathContext.DECIMAL128;
+    private static final String SAME_SCOPE="semester_id=? AND semester_subject_id <=> ? AND class_term_id <=> ?";
+    private static final String STUDENT_SEARCH_FROM="""
+            FROM student st WHERE st.deleted_at IS NULL
+            AND (CAST(st.id AS CHAR)=? OR st.name LIKE ? ESCAPE '!' OR EXISTS (
+                SELECT 1 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                JOIN semester s ON s.id=c.semester_id
+                WHERE d.student_id=st.id AND s.school_year_id=? AND c.name LIKE ? ESCAPE '!'))
+            AND (EXISTS (SELECT 1 FROM semester s WHERE s.school_year_id=? AND st.admitted_on BETWEEN s.start_date AND s.end_date)
+              OR EXISTS (SELECT 1 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                  JOIN semester s ON s.id=c.semester_id WHERE d.student_id=st.id AND s.school_year_id=?))
+            """;
+    private final JdbcTemplate db;
+    private final Access access;
+    private final AcademicWorkflow workflow;
+    private final ObjectMapper json;
+
+    public AcademicReports(JdbcTemplate db, Access access, AcademicWorkflow workflow, ObjectMapper json) {
+        this.db=db;
+        this.access=access;
+        this.workflow=workflow;
+        this.json=json;
+    }
+
+    @Transactional(readOnly=true)
+    public Summary preview(Scope scope) {
+        can("REPORT_VIEW");
+        return calculate(scope,workflow.semester(scope.semesterId(),false),now(),true);
+    }
+
+    @Transactional(readOnly=true)
+    public StudentSearch students(int yearId, String keyword, int page, int size) {
+        access.requireStaff("STUDENT_VIEW");
+        if (yearId < 1 || page < 0 || size < 1 || size > 50 || keyword.length() > 255) throw bad("Thông tin tra cứu không hợp lệ.");
+        String term=keyword.trim();
+        String pattern="%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        var pupils=db.query("SELECT st.id,st.name "+STUDENT_SEARCH_FROM+" ORDER BY st.name,st.id LIMIT ? OFFSET ?",
+                (rs,row)->new Pupil(rs.getInt(1),rs.getString(2)),term,pattern,yearId,pattern,yearId,yearId,size,(long)page*size);
+        long count=db.queryForObject("SELECT COUNT(*) "+STUDENT_SEARCH_FROM,Long.class,term,pattern,yearId,pattern,yearId,yearId);
+        List<StudentResult> rows=new ArrayList<>();
+        Map<Integer, Map<Integer, BigDecimal>> roomScores=new LinkedHashMap<>();
+        LocalDateTime at=now();
+        for (Pupil pupil:pupils) {
+            var rooms=db.query("""
+                    SELECT s.term,c.id,c.name,s.id FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                    JOIN semester s ON s.id=c.semester_id WHERE d.student_id=? AND s.school_year_id=? ORDER BY s.term
+                    """,(rs,row)->new StudentRoom(rs.getInt(1),rs.getInt(2),rs.getString(3),rs.getInt(4)),pupil.id(),yearId);
+            String roomName=null;
+            BigDecimal first=null;
+            BigDecimal second=null;
+            for (StudentRoom room:rooms) {
+                roomName=room.roomName();
+                var results=roomScores.computeIfAbsent(room.roomId(),ignored->{
+                    Semester semester=workflow.semester(room.semesterId(),false);
+                    return scoresByStudent(new Room(room.roomId(),room.roomName()),subjects(room.semesterId(),null),semester,asOf(semester,at),false);
+                });
+                if (room.term()==0) first=results.get(pupil.id());
+                else second=results.get(pupil.id());
+            }
+            rows.add(new StudentResult(pupil.id(),pupil.name(),roomName,first,second));
+        }
+        return new StudentSearch(rows,count);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public int publish(Scope scope) {
+        Actor actor=can("REPORT_PUBLISH");
+        Semester semester=workflow.semester(scope.semesterId(),true);
+        if ("PLANNED".equals(semester.status())) throw conflict("Chỉ phát hành báo cáo của học kỳ đã mở.");
+        LocalDateTime time=now();
+        Summary draft=calculate(scope,semester,time,false);
+        if (!draft.ready()) throw conflict("Cần đủ điểm đã chốt cho các học sinh trong phạm vi báo cáo.");
+        Prior previous=db.query("SELECT id,published_at FROM report_publication WHERE "+SAME_SCOPE+" ORDER BY id DESC LIMIT 1",
+                (rs,i)->new Prior(rs.getInt(1),rs.getObject(2,LocalDateTime.class)),scope.semesterId(),scope.semesterSubjectId(),scope.classTermId())
+                .stream().findFirst().orElse(null);
+        int publication=workflow.insert("""
+                INSERT INTO report_publication(semester_id,class_term_id,semester_subject_id,previous_publication_id,
+                    published_by_user_id,as_of_at,published_at,result_payload) VALUES(?,?,?,?,?,?,?,?)
+                """,scope.semesterId(),scope.classTermId(),scope.semesterSubjectId(),previous==null?null:previous.id(),
+                actor.id(),draft.asOf(),time,serialize(draft.rows()));
+        if(previous!=null) linkChanges(publication,previous.publishedAt(),time,scope,draft.asOf());
+        return publication;
+    }
+
+    @Transactional(readOnly=true)
+    public Archive archive(int id) {
+        can("REPORT_VIEW");
+        return workflow.one("""
+                SELECT id,semester_id,semester_subject_id,class_term_id,as_of_at,published_at,previous_publication_id,result_payload
+                FROM report_publication WHERE id=?
+                """,(rs,i)->new Archive(rs.getInt(1),rs.getInt(2),rs.getObject(3,Integer.class),rs.getObject(4,Integer.class),
+                        rs.getObject(5,LocalDateTime.class),rs.getObject(6,LocalDateTime.class),rs.getObject(7,Integer.class),
+                        deserialize(rs.getString(8)),changes(id)),id);
+    }
+
+    private Summary calculate(Scope scope, Semester semester, LocalDateTime now, boolean listVersions) {
+        LocalDateTime asOf=asOf(semester,now);
+        List<Room> rooms=db.query("SELECT id,name FROM class_term WHERE semester_id=? AND (? IS NULL OR id=?) ORDER BY name",
+                (rs,i)->new Room(rs.getInt(1),rs.getString(2)),scope.semesterId(),scope.classTermId(),scope.classTermId());
+        if (scope.classTermId()!=null && rooms.isEmpty()) throw bad("Lớp không thuộc học kỳ được chọn.");
+        List<Subject> subjects=subjects(scope.semesterId(),scope.semesterSubjectId());
+        if (scope.semesterSubjectId()!=null && subjects.isEmpty()) throw bad("Môn học không được áp dụng trong học kỳ này.");
+        boolean bySubject=scope.semesterSubjectId()!=null;
+        List<ResultRow> rows=new ArrayList<>();
+        for (Room room:rooms) rows.add(summarize(room,subjects,semester,asOf,bySubject));
+        boolean ready=!"PLANNED".equals(semester.status()) && rows.stream().anyMatch(row->row.total()>0)
+                && rows.stream().noneMatch(row->row.missing()>0);
+        return new Summary(scope.semesterId(),scope.semesterSubjectId(),scope.classTermId(),ready,asOf,rows,
+                listVersions?publications(scope):List.of());
+    }
+
+    private ResultRow summarize(Room room, List<Subject> subjects, Semester semester, LocalDateTime asOf, boolean bySubject) {
+        var results=scoresByStudent(room,subjects,semester,asOf,bySubject);
+        if (results.isEmpty()) return new ResultRow(room.id(),room.name(),0,0,null,0);
+        BigDecimal pass=bySubject?semester.passSubject():semester.passTerm();
+        int passed=0;
+        int missing=0;
+        for (BigDecimal score:results.values()) {
+            if (score==null) missing++;
+            else if (score.compareTo(pass)>=0) passed++;
+        }
+        BigDecimal rate=BigDecimal.valueOf(passed*100L).divide(BigDecimal.valueOf(results.size()),2,RoundingMode.HALF_UP);
+        return new ResultRow(room.id(),room.name(),results.size(),passed,rate,missing);
+    }
+
+    private Map<Integer,BigDecimal> scoresByStudent(Room room, List<Subject> subjects, Semester semester, LocalDateTime asOf, boolean bySubject) {
+        List<Integer> roster=db.queryForList("""
+                SELECT DISTINCT cd.student_id FROM class_detail cd JOIN student st ON st.id=cd.student_id
+                WHERE cd.class_term_id=? AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?) AND st.deleted_at IS NULL
+                """,Integer.class,room.id(),asOf,asOf);
+        if (roster.isEmpty()) return Map.of();
+
+        List<Mark> scores=db.query("""
+                SELECT cd.student_id,ss.semester_subject_id,ss.score_type_id,ss.applied_weight,e.score,ss.locked_at IS NOT NULL
+                FROM class_detail cd JOIN score_sheet ss ON ss.class_term_id=cd.class_term_id
+                LEFT JOIN score_entry e ON e.score_sheet_id=ss.id AND e.student_id=cd.student_id
+                WHERE cd.class_term_id=? AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?)
+                    AND ss.assessed_on<=? AND cd.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
+                    AND (cd.valid_to IS NULL OR cd.valid_to>ss.assessed_on)
+                """,(rs,i)->new Mark(rs.getInt(1),rs.getInt(2),rs.getInt(3),rs.getBigDecimal(4),rs.getBigDecimal(5),rs.getBoolean(6)),
+                room.id(),asOf,asOf,asOf.toLocalDate());
+        var byStudent=scores.stream().collect(Collectors.groupingBy(Mark::studentId,Collectors.groupingBy(Mark::subjectId)));
+        Map<Integer,BigDecimal> results=new LinkedHashMap<>();
+        for(int id:roster) {
+            var marks=byStudent.getOrDefault(id,Map.of());
+            List<Weighted> averages=new ArrayList<>();
+            for (Subject subject:subjects) {
+                List<Mark> subjectMarks=marks.getOrDefault(subject.id(),List.of());
+                if(subjectMarks.isEmpty() || subjectMarks.stream().anyMatch(mark->mark.score()==null || !mark.locked())) continue;
+                averages.add(new Weighted(subjectAverage(subjectMarks,semester.formula()),subject.weight()));
+            }
+            if (averages.isEmpty() || averages.size()!=subjects.size()) {
+                results.put(id,null);
+                continue;
+            }
+            var score=(bySubject?averages.get(0).value():weighted(averages)).setScale(semester.scale(),RoundingMode.HALF_UP);
+            results.put(id,score);
+        }
+        return results;
+    }
+
+    private List<Subject> subjects(int semesterId, Integer subjectId) {
+        return db.query("SELECT id,weight FROM semester_subject WHERE semester_id=? AND (? IS NULL OR id=?)",
+                (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2)),semesterId,subjectId,subjectId);
+    }
+
+    private static LocalDateTime asOf(Semester semester, LocalDateTime now) {
+        LocalDateTime end=semester.ends().plusDays(1).atStartOfDay().minus(1,ChronoUnit.MICROS);
+        return now.isBefore(end)?now:end;
+    }
+
+    static BigDecimal subjectAverage(List<Mark> marks, String formula) {
+        if (!"WEIGHTED_PER_TYPE".equals(formula)) {
+            return weighted(marks.stream().map(m->new Weighted(m.score(),m.weight())).toList());
+        }
+        var byType=marks.stream().collect(Collectors.groupingBy(Mark::typeId));
+        List<Weighted> averages=byType.values().stream().map(type->{
+            BigDecimal n=BigDecimal.valueOf(type.size());
+            BigDecimal average=type.stream().map(Mark::score).reduce(BigDecimal.ZERO,BigDecimal::add).divide(n,PRECISION);
+            BigDecimal appliedWeight=type.stream().map(Mark::weight).reduce(BigDecimal.ZERO,BigDecimal::add).divide(n,PRECISION);
+            return new Weighted(average,appliedWeight);
+        }).toList();
+        return weighted(averages);
+    }
+
+    private static BigDecimal weighted(List<Weighted> marks) {
+        BigDecimal total=BigDecimal.ZERO;
+        BigDecimal divisor=BigDecimal.ZERO;
+        for(Weighted mark:marks) {
+            total=total.add(mark.value().multiply(mark.weight()));
+            divisor=divisor.add(mark.weight());
+        }
+        return total.divide(divisor,PRECISION);
+    }
+
+    private void linkChanges(int publication, LocalDateTime since, LocalDateTime until, Scope scope, LocalDateTime asOf) {
+        db.update("""
+                INSERT INTO report_publication_change(publication_id,score_change_history_id)
+                SELECT ?,h.id FROM score_change_history h JOIN score_change_request q ON q.id=h.request_id
+                JOIN score_sheet ss ON ss.id=q.score_sheet_id JOIN class_term c ON c.id=ss.class_term_id
+                WHERE c.semester_id=? AND (? IS NULL OR ss.class_term_id=?) AND (? IS NULL OR ss.semester_subject_id=?)
+                    AND h.applied_at>? AND h.applied_at<=? AND ss.assessed_on<=?
+                    AND EXISTS (SELECT 1 FROM class_detail cd WHERE cd.class_term_id=ss.class_term_id AND cd.student_id=q.student_id
+                        AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?))
+                """,publication,scope.semesterId(),scope.classTermId(),scope.classTermId(),scope.semesterSubjectId(),
+                scope.semesterSubjectId(),since,until,asOf.toLocalDate(),asOf,asOf);
+    }
+
+    private List<Map<String,Object>> publications(Scope scope) {
+        var versions=db.queryForList("SELECT id,published_at publishedAt,previous_publication_id previousPublicationId FROM report_publication WHERE "
+                +SAME_SCOPE+" ORDER BY id DESC",scope.semesterId(),scope.semesterSubjectId(),scope.classTermId());
+        for(var row:versions) row.put("changes",changes(((Number)row.get("id")).intValue()));
+        return versions;
+    }
+
+    private List<Map<String,Object>> changes(int publication) {
+        return db.queryForList("""
+                SELECT h.request_id requestId,h.old_score oldScore,h.new_score newScore FROM report_publication_change pc
+                JOIN score_change_history h ON h.id=pc.score_change_history_id WHERE pc.publication_id=? ORDER BY h.id
+                """,publication);
+    }
+
+    private Actor can(String permission) {
+        Actor actor=access.require(permission);
+        if (!Access.ADMIN.equals(actor.role()) && !"ACADEMIC_STAFF".equals(actor.role())) throw Access.forbidden();
+        return actor;
+    }
+
+    private String serialize(List<ResultRow> rows) {
+        try {return json.writeValueAsString(rows);}
+        catch(JsonProcessingException e) {throw new IllegalStateException("Không thể lưu bản phát hành báo cáo.",e);}
+    }
+
+    private List<ResultRow> deserialize(String rows) {
+        try {return json.readValue(rows,new TypeReference<>(){ });}
+        catch(JsonProcessingException e) {throw new IllegalStateException("Không thể đọc bản phát hành báo cáo.",e);}
+    }
+
+    private static LocalDateTime now() { return LocalDateTime.now().truncatedTo(ChronoUnit.MICROS); }
+}

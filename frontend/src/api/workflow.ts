@@ -1,0 +1,87 @@
+import { create, read, update } from "./requests";
+import type { Student } from "../types";
+
+export interface SemesterOption {
+  id: number;
+  schoolYearId: number;
+  year: string;
+  term: number;
+  status: "PLANNED" | "OPEN" | "CLOSED";
+}
+
+export interface ClassOption { id: number; semesterId: number; name: string }
+export interface SubjectOption { id: number; semesterId: number; name: string }
+export interface ScoreTypeOption { id: number; name: string; weight: number }
+export interface AssignmentOption { classTermId: number; semesterSubjectId: number }
+export interface WorkflowContext {
+  semesters: SemesterOption[];
+  classes: ClassOption[];
+  subjects: SubjectOption[];
+  scoreTypes: ScoreTypeOption[];
+  assignments: AssignmentOption[];
+  permissions: string[];
+}
+
+export interface Entry { studentId: number; score: number; revision: number }
+export interface GradeColumn {
+  id: number;
+  scoreTypeId: number;
+  typeName: string;
+  weight: number;
+  columnNo: number;
+  assessedOn: string;
+  lockedAt: string | null;
+  entries: Entry[];
+}
+export interface Gradebook { students: Pick<Student, "id" | "name">[]; columns: GradeColumn[] }
+export interface GradeScope { classTermId: number; semesterSubjectId: number }
+export interface GradeChangeRequest {
+  id: number;
+  scoreSheetId: number;
+  studentId: number;
+  studentName: string;
+  subjectName: string;
+  className: string;
+  requestedBy: string;
+  reviewedBy: string | null;
+  currentScore: number;
+  proposedScore: number;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reason: string;
+  reviewNote: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+}
+export interface ChangeHistory {
+  id: number;
+  requestId: number;
+  studentName?: string;
+  oldScore: number;
+  newScore: number;
+  changedAt?: string;
+  appliedAt?: string;
+  reviewedBy?: string;
+}
+export interface ReportScope { semesterId: number; semesterSubjectId?: number; classTermId?: number }
+export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number; missing: number }
+export interface Publication { id: number; publishedAt: string; previousPublicationId: number | null; changes: ChangeHistory[] }
+export interface Report extends ReportScope { ready: boolean; asOf: string; rows: ReportRow[]; publications: Publication[] }
+export interface PersonalGrade { year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number }
+
+const root = "/v1/workflow";
+
+export const getWorkflow = () => read<WorkflowContext>(`${root}/context`);
+export const getGradebook = (scope: GradeScope) => read<Gradebook>(`${root}/gradebook`, scope);
+export const addColumn = (body: GradeScope & { scoreTypeId: number; columnNo: number; assessedOn: string }) => create(`${root}/columns`, body);
+export const saveEntries = (id: number, entries: { studentId: number; score: number | null }[]) => update(`${root}/columns/${id}/entries`, { entries });
+export const lockColumn = (id: number) => create(`${root}/columns/${id}/lock`);
+export const submitRequest = (body: { scoreSheetId: number; studentId: number; proposedScore: number; reason: string }) => create(`${root}/requests`, body);
+export const getRequests = () => read<GradeChangeRequest[]>(`${root}/requests`);
+export const reviewRequest = (id: number, body: { approve: boolean; reviewNote?: string }) => create(`${root}/requests/${id}/review`, body);
+export const getHistory = (scope: GradeScope) => read<ChangeHistory[]>(`${root}/gradebook/history`, scope);
+export const getReport = (scope: ReportScope) => read<Report>(`${root}/reports`, scope);
+export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
+export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);
+export const getPersonalGrades = () => read<{ student: Student; grades: PersonalGrade[] }>(`${root}/me/grades`);
+
+export const semesterLabel = (semester: SemesterOption) => `${semester.year} · Học kỳ ${semester.term}`;

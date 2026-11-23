@@ -1,0 +1,41 @@
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ---- Global compact layout so pages fit a 100% viewport ---- */
+/* Tighter card padding everywhere. */
+.ant-layout-content .ant-card-body {
+  padding: 16px;
+}
+/* Compact page/section titles (override the inline margins on the headers). */
+.ant-layout-content h2 {
+  margin: 0 0 12px !important;
+  font-size: 22px;
+}
+.ant-layout-content h3 {
+  margin: 8px 0 12px !important;
+}
+/* Smaller form-item spacing in the data-entry screens. */
+.ant-layout-content .ant-form-vertical .ant-form-item {
+  margin-bottom: 12px;
+}
+/* Bold field labels above the filter selects (matches the PDF). */
+.ant-layout-content label {
+  font-weight: 600;
+}
+
+@media print {
+  .sms-sider, .print-hide { display: none !important; }
+  .ant-layout, .ant-layout-content { overflow: visible !important; height: auto !important; background: white !important; }
+  .report-print .ant-table-content { overflow: visible !important; }
+}

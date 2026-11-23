@@ -1,0 +1,79 @@
+import { Alert, Card, Input, Select, Space, Table } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { useCallback, useState } from "react";
+import { getSchoolYears } from "../../api/schoolYears";
+import { searchStudentResults, type StudentResult } from "../../api/students";
+import { useRemote } from "../../components/useRemote";
+
+export default function SearchStudentPage() {
+  const [year, setYear] = useState<number>();
+  const [keyword, setKeyword] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(5);
+  const years = useRemote(getSchoolYears, "Không tải được danh sách năm học");
+  const activeYear = year ?? years.value?.find((item) => item.current)?.id ?? years.value?.[0]?.id;
+  const load = useCallback(
+    () => searchStudentResults({ schoolYearId: activeYear!, page: page - 1, size, keyword }),
+    [activeYear, page, size, keyword],
+  );
+  const students = useRemote(activeYear == null ? null : load, "Không tải được danh sách học sinh", revision);
+
+  const columns: ColumnsType<StudentResult> = [
+    { title: "STT", key: "index", width: 60, render: (_, __, i) => (page - 1) * size + i + 1 },
+    { title: "MSHS", dataIndex: "id", width: 80 },
+    { title: "Họ và tên", dataIndex: "name" },
+    { title: "Lớp", dataIndex: "className", render: (value: string | null) => value ?? "–" },
+    { title: "TB học kỳ I", dataIndex: "semester1", align: "right", render: (value: number | null) => value ?? "–" },
+    { title: "TB học kỳ II", dataIndex: "semester2", align: "right", render: (value: number | null) => value ?? "–" },
+  ];
+
+  return (
+    <div>
+      <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24, textTransform: "uppercase" }}>
+        Tra cứu học sinh
+      </h2>
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Select
+            aria-label="Năm học"
+            value={activeYear}
+            placeholder="Chọn năm học"
+            loading={years.loading}
+            style={{ width: 180 }}
+            options={years.value?.map((item) => ({ value: item.id, label: item.year }))}
+            onChange={(value) => { setYear(value); setPage(1); }}
+          />
+          <Input.Search
+            allowClear
+            aria-label="Mã học sinh, họ tên hoặc lớp"
+            placeholder="MSHS, họ tên hoặc lớp"
+            enterButton="Tìm"
+            onSearch={(value) => {
+              setPage(1);
+              setKeyword(value.trim());
+              setRevision((current) => current + 1);
+            }}
+          />
+        </Space>
+        {(years.error || students.error) && <Alert showIcon type="error" title={years.error || students.error} />}
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={students.value?.content}
+          loading={students.loading}
+          scroll={{ x: "max-content" }}
+          size="small"
+          pagination={{
+            current: page,
+            pageSize: size,
+            total: students.value?.totalItems ?? 0,
+            showSizeChanger: true,
+            pageSizeOptions: ["5", "10", "20", "50"],
+            onChange: (nextPage, nextSize) => { setPage(nextPage); setSize(nextSize); },
+          }}
+        />
+      </Card>
+    </div>
+  );
+}
