@@ -16,6 +16,7 @@ public class Access {
     public static final String ACADEMIC_STAFF = "ACADEMIC_STAFF";
     public static final String TEACHER = "TEACHER";
     public static final String STUDENT = "STUDENT";
+    public static final String UNCONFIGURED_PASSWORD = "!UNCONFIGURED";
 
     public record Actor(int id, String username, String displayName, String role, Integer studentId,
                         Set<String> permissions) {}

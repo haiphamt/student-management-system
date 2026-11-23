@@ -6,21 +6,22 @@
 
 1. Mở Docker Desktop.
 2. Sao chép `.env.example` thành `.env`. Dùng mật khẩu MySQL riêng và khóa JWT ngẫu nhiên dạng Base64 tối thiểu 32 byte.
-3. Tại thư mục gốc, chạy `docker compose up -d --build`.
-4. Mở [giao diện](http://localhost:5174). [Tài liệu API](http://localhost:8081/swagger-ui/index.html) nằm ở backend.
+3. Khi khởi tạo CSDL mới, đặt `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_NAME` và `BOOTSTRAP_ADMIN_PASSWORD` trong `.env`. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte.
+4. Tại thư mục gốc, chạy `docker compose up -d --build`.
+5. Mở [giao diện](http://localhost:5174). [Tài liệu API](http://localhost:8081/swagger-ui/index.html) nằm ở backend.
 
-Docker Compose mặc định mở các cổng trên máy cục bộ và tạo dữ liệu mô phỏng. Khi dựng một môi trường triển khai mới, dùng `FLYWAY_LOCATIONS=classpath:db/migration` để khởi tạo CSDL không có dữ liệu demo. Mật khẩu của bốn tài khoản demo là `DemoQLHS!2026`.
+Khởi tạo mặc định tạo cấu trúc CSDL, danh mục và các vai trò. Sau khi đăng nhập bằng tài khoản quản trị đầu tiên, xóa ba giá trị khởi tạo khỏi `.env` rồi chạy `docker compose up -d backend` để bỏ chúng khỏi cấu hình container.
 
-| Tài khoản | Vai trò |
-| --- | --- |
-| `admin` | Quản trị tài khoản, nhóm quyền và quy định |
-| `giaovu` | Quản lý hồ sơ, năm học, lớp, phân công, duyệt đơn và lập báo cáo |
-| `giaovien` | Nhập, chốt và gửi đơn sửa điểm theo phân công |
-| `hocsinh` | Xem hồ sơ và điểm đã chốt của mình |
+## Nhập dữ liệu Excel
 
-## Kịch bản demo
+1. Đăng nhập bằng tài khoản quản trị và mở **Quản trị → Nhập dữ liệu**.
+2. Chọn tệp `.xlsx`. Tệp gồm các trang **Năm học và học kỳ**, **Lớp**, **Môn áp dụng**, **Học sinh**, **Xếp lớp**, **Giáo viên**, **Tài khoản** và **Phân công giảng dạy**. Trang hướng dẫn là tùy chọn.
+3. Xem trước kết quả, sửa các lỗi theo trang và dòng, rồi xác nhận nhập. Dùng cùng mã học sinh nguồn ở các trang Học sinh, Xếp lớp và Tài khoản.
+4. Tại **Quản trị → Tài khoản**, đặt mật khẩu riêng và bật trạng thái hoạt động cho từng tài khoản mới. Tệp Excel lưu tên đăng nhập và vai trò.
 
-1. Giáo vụ chọn học kỳ I năm học 2026–2027 và mở lớp 10A1. Danh sách đã có hai học sinh mẫu. Màn hình Lập danh sách lớp hỗ trợ nhập Excel và sao chép sang học kỳ khác.
+## Sử dụng
+
+1. Mở **Danh sách lớp** để xem sĩ số theo năm học và học kỳ, hoặc **Danh sách học sinh** để xem hồ sơ. Màn hình **Lập danh sách lớp** hỗ trợ nhập Excel theo mã học sinh đã có và sao chép danh sách sang học kỳ khác.
 2. Giáo viên mở điểm Toán của lớp được phân công. Có thể thêm cột điểm, nhập nháp và chốt khi đã nhập đủ. Để đổi điểm đã chốt, gửi đơn có lý do.
 3. Giáo vụ duyệt đơn. Điểm mới và lịch sử xuất hiện trong bảng điểm. Học sinh thấy điểm đã chốt của mình.
 4. Mở **Tổng kết môn (BM5.1)** hoặc **Tổng kết học kỳ (BM5.2)** để xem sĩ số, số đạt, tỷ lệ đạt và số học sinh chưa đủ điểm. Có thể phát hành khi đã đủ điểm chốt. Nếu phát hành lại sau khi duyệt sửa điểm, bản mới liên kết với các lần sửa có ảnh hưởng.
@@ -29,4 +30,4 @@ Docker Compose mặc định mở các cổng trên máy cục bộ và tạo d�
 
 Flyway tạo 21 bảng từ migration trong `backend/src/main/resources/db/migration`. [DBML](docs/schema.dbml) mô tả các bảng và quan hệ. `score_type` là danh mục loại kiểm tra dùng chung. `semester_subject` xác định môn được nhập điểm theo kỳ. Một cột điểm lưu tên và hệ số lúc được tạo.
 
-Dùng `docker compose down` để dừng. Volume MySQL giữ dữ liệu qua các lần chạy.
+Dùng `docker compose down` để dừng. Volume `mysql-operational-data` giữ dữ liệu qua các lần chạy. Tệp Excel chứa hồ sơ và thông tin đăng nhập cục bộ được lưu ngoài kho mã nguồn.

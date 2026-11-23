@@ -9,7 +9,8 @@ import org.springframework.context.annotation.Import;
 import com.example.smsbe.util.JwtUtil;
 
 @SpringBootApplication(
-        scanBasePackages = {"com.example.smsbe.access", "com.example.smsbe.core", "com.example.smsbe.workflow"},
+        scanBasePackages = {"com.example.smsbe.access", "com.example.smsbe.core",
+                "com.example.smsbe.workflow", "com.example.smsbe.importdata"},
         exclude = {HibernateJpaAutoConfiguration.class, JpaRepositoriesAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class})
 @Import(JwtUtil.class)
 public class SmsBeApplication {

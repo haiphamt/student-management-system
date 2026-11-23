@@ -270,7 +270,7 @@ public class RosterController {
                 for (var cell:title) {
                     String key=Normalizer.normalize(formatter.formatCellValue(cell),Normalizer.Form.NFD)
                             .toLowerCase(Locale.ROOT).replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]", "");
-                    if (Set.of("mshs","mahocsinh","studentid").contains(key)) { column=cell.getColumnIndex();break; }
+                    if (Set.of("mshs","mahocsinh","mahocsinhnguon","studentid").contains(key)) { column=cell.getColumnIndex();break; }
                 }
             }
             if (column<0) throw bad("Dòng tiêu đề cần cột Mã học sinh, MSHS hoặc student_id.");
@@ -283,12 +283,22 @@ public class RosterController {
                 for (var cell:row) if (!formatter.formatCellValue(cell).isBlank()) { hasContent=true;break; }
                 if (!hasContent) continue;
                 String code=formatter.formatCellValue(row.getCell(column)).trim();
+                if (code.isBlank() || code.length()>100) {
+                    inputs.add(new InputRow(i+1,null,"Mã học sinh không hợp lệ."));
+                    continue;
+                }
+                var sourceIds=db.queryForList(
+                        "SELECT id FROM student WHERE source_code=? AND deleted_at IS NULL",Integer.class,code);
+                if (!sourceIds.isEmpty()) {
+                    inputs.add(new InputRow(i+1,sourceIds.get(0),null));
+                    continue;
+                }
                 try {
                     int id=Integer.parseInt(code);
                     if (id<1) throw new NumberFormatException();
                     inputs.add(new InputRow(i+1,id,null));
                 } catch (NumberFormatException failure) {
-                    inputs.add(new InputRow(i+1,null,"Mã học sinh phải là số nguyên dương."));
+                    inputs.add(new InputRow(i+1,null,"Không tìm thấy mã học sinh."));
                 }
             }
             if (inputs.isEmpty()) throw bad("Tệp Excel không có dòng học sinh.");

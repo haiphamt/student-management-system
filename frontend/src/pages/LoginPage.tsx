@@ -38,13 +38,12 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={styles.page}>
+    <main style={styles.page}>
       {contextHolder}
       <div style={styles.card}>
         <h1 style={styles.title}>Quản lý học sinh</h1>
         <Form
           name="login"
-          size="large"
           layout="vertical"
           requiredMark={false}
           onFinish={onFinish}
@@ -57,7 +56,7 @@ export default function LoginPage() {
             <Input
               aria-label="Tên đăng nhập"
               autoComplete="username"
-              prefix={<UserOutlined style={{ color: "rgba(0,0,0,0.45)" }} />}
+              prefix={<UserOutlined />}
               placeholder="Tên đăng nhập"
             />
           </Form.Item>
@@ -69,45 +68,45 @@ export default function LoginPage() {
             <Input.Password
               aria-label="Mật khẩu"
               autoComplete="current-password"
-              prefix={<LockOutlined style={{ color: "rgba(0,0,0,0.45)" }} />}
+              prefix={<LockOutlined />}
               placeholder="Mật khẩu"
             />
           </Form.Item>
 
-          <Form.Item style={{ marginBottom: 0 }}>
+          <Form.Item>
             <Button type="primary" htmlType="submit" block loading={loading}>
               Đăng nhập
             </Button>
           </Form.Item>
         </Form>
       </div>
-    </div>
+    </main>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
   page: {
-    minHeight: "100vh",
-    width: "100%",
+    minHeight: "100dvh",
+    padding: "24px 16px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    background: "#f0f2f5",
+    background: "#f7f7f7",
   },
   card: {
-    width: 380,
-    maxWidth: "calc(100% - 32px)",
+    width: "100%",
+    maxWidth: 400,
     background: "#ffffff",
-    borderRadius: 12,
-    padding: "36px 32px",
-    boxShadow:
-      "0 6px 16px 0 rgba(0,0,0,0.08), 0 3px 6px -4px rgba(0,0,0,0.12)",
+    borderRadius: 8,
+    padding: 24,
+    boxShadow: "0 2px 8px rgba(0,0,0,0.10)",
   },
   title: {
     textAlign: "center",
-    fontSize: 28,
-    fontWeight: 700,
+    fontSize: 30,
+    lineHeight: "38px",
+    fontWeight: 600,
     color: "#1f1f1f",
-    margin: "0 0 28px",
+    margin: "0 0 15px",
   },
 };

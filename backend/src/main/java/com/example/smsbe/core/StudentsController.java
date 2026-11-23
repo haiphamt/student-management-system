@@ -20,9 +20,10 @@ import static com.example.smsbe.core.Api.*;
 public class StudentsController {
     static final RowMapper<Student> STUDENT=(r,n)->new Student(r.getInt("id"),r.getString("name"),r.getString("gender"),
             r.getObject("dob",LocalDate.class),r.getString("email"),r.getString("address"),r.getString("status"),
-            r.getObject("admitted_on",LocalDate.class));
+            r.getObject("admitted_on",LocalDate.class),r.getString("source_code"));
 
-    record Student(int id,String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn) {}
+    record Student(int id,String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn,
+                   String sourceCode) {}
     record StudentInput(String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn) {}
     record Page<T>(long totalItems,long totalPages,int page,int size,List<T> content) {}
 
@@ -32,14 +33,25 @@ public class StudentsController {
     public StudentsController(JdbcTemplate db,Access access) { this.db=db;this.access=access; }
 
     @GetMapping
+    @Transactional(readOnly=true)
     ResponseWrapper<Page<Student>> list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="10") int size,
-                                         @RequestParam(defaultValue="") String keyword) {
+                                         @RequestParam(defaultValue="") String keyword,
+                                         @RequestParam(required=false) Integer classTermId) {
         access.requireStaff("STUDENT_VIEW");
-        if (page<0||size<1||size>100||keyword.length()>255) throw bad("Tham số tìm kiếm không hợp lệ.");
+        if (page<0||size<1||size>100||keyword.length()>255||(classTermId!=null&&classTermId<1)) {
+            throw bad("Tham số tìm kiếm không hợp lệ.");
+        }
         String pattern="%"+keyword.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        String where=" FROM student WHERE deleted_at IS NULL AND (name LIKE ? ESCAPE '!' OR CAST(id AS CHAR)=?)";
-        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,pattern,keyword.trim());
-        List<Student> students=db.query("SELECT *"+where+" ORDER BY id DESC LIMIT ? OFFSET ?",STUDENT,pattern,keyword.trim(),size,(long) page*size);
+        String where="""
+                 FROM student st WHERE st.deleted_at IS NULL
+                 AND (st.name LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=?)
+                 AND (? IS NULL OR EXISTS (
+                     SELECT 1 FROM class_detail cd
+                     WHERE cd.student_id=st.id AND cd.class_term_id=? AND cd.valid_to IS NULL))
+                """;
+        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,pattern,keyword.trim(),keyword.trim(),classTermId,classTermId);
+        List<Student> students=db.query("SELECT st.*"+where+" ORDER BY st.id DESC LIMIT ? OFFSET ?",
+                STUDENT,pattern,keyword.trim(),keyword.trim(),classTermId,classTermId,size,(long) page*size);
         return data(new Page<>(count,(count+size-1)/size,page,size,students));
     }
 

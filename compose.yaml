@@ -11,7 +11,7 @@ services:
     ports:
       - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - mysql-operational-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysql --protocol=tcp -h 127.0.0.1 -u\"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null 2>&1"]
       interval: 5s
@@ -25,7 +25,10 @@ services:
       DB_USERNAME: qlhs
       DB_PASSWORD: ${MYSQL_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      FLYWAY_LOCATIONS: ${FLYWAY_LOCATIONS:-classpath:db/migration,classpath:db/demo}
+      FLYWAY_LOCATIONS: ${FLYWAY_LOCATIONS:-classpath:db/migration}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8081}:8081"
     depends_on:
@@ -40,4 +43,4 @@ services:
       - backend
 
 volumes:
-  mysql-data:
+  mysql-operational-data:

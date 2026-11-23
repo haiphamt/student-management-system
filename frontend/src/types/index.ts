@@ -20,6 +20,7 @@ export interface PageWrapper<T> {
 
 export interface Student {
   id: number;
+  sourceCode?: string | null;
   name: string;
   gender: Gender;
   dob: string; // ISO date

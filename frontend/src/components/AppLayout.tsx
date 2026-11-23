@@ -20,9 +20,10 @@ import {
   SolutionOutlined,
   AuditOutlined,
   ProfileOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { access, can, roleLabel, type AppPath } from "../auth/access";
+import { canOpen, roleLabel, type AppPath } from "../auth/access";
 import { useSession } from "../auth/context";
 
 const { Sider, Content } = Layout;
@@ -33,10 +34,12 @@ type Entry =
 
 const entries: Entry[] = [
   { kind: "header", icon: <UserOutlined />, label: "Quản lý học sinh" },
+  { kind: "item", icon: <TeamOutlined />, label: "Danh sách học sinh", path: "/students", child: true },
   { kind: "item", icon: <PlusOutlined />, label: "Thêm học sinh", path: "/students/add", child: true },
   { kind: "item", icon: <SearchOutlined />, label: "Tra cứu học sinh", path: "/students/search", child: true },
   { kind: "item", icon: <FormOutlined />, label: "Sửa học sinh", path: "/students/edit", child: true },
   { kind: "item", icon: <CalendarOutlined />, label: "Quản lý năm học", path: "/school-years" },
+  { kind: "item", icon: <TeamOutlined />, label: "Danh sách lớp", path: "/classes" },
   { kind: "item", icon: <UnorderedListOutlined />, label: "Lập danh sách lớp", path: "/class-list" },
   { kind: "item", icon: <SolutionOutlined />, label: "Phân công giảng dạy", path: "/teaching" },
   { kind: "item", icon: <FileTextOutlined />, label: "Bảng điểm môn học", path: "/transcript" },
@@ -54,6 +57,7 @@ const entries: Entry[] = [
   { kind: "header", icon: <SafetyCertificateOutlined />, label: "Quản trị" },
   { kind: "item", icon: <UserOutlined />, label: "Tài khoản", path: "/accounts", child: true },
   { kind: "item", icon: <SafetyCertificateOutlined />, label: "Quyền theo vai trò", path: "/roles", child: true },
+  { kind: "item", icon: <UploadOutlined />, label: "Nhập dữ liệu Excel", path: "/import-data", child: true },
 ];
 
 export default function AppLayout() {
@@ -62,10 +66,10 @@ export default function AppLayout() {
   const { actor, end } = useSession();
 
   const visible = entries.filter((entry, index) => {
-    if (entry.kind === "item") return can(actor, access[entry.path]);
+    if (entry.kind === "item") return canOpen(actor, entry.path);
     for (const child of entries.slice(index + 1)) {
       if (child.kind === "header" || !child.child) break;
-      if (can(actor, access[child.path])) return true;
+      if (canOpen(actor, child.path)) return true;
     }
     return false;
   });

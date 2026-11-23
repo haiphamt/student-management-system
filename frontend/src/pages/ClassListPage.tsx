@@ -1,28 +1,39 @@
-import { Alert, Button, Col, Empty, Form, Modal, Popconfirm, Row, Select, Space, Table, message } from "antd";
+import { Alert, Button, Col, Empty, Form, Modal, Popconfirm, Select, Space, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useMemo, useState } from "react";
 import dayjs from "dayjs";
+import { useSearchParams } from "react-router-dom";
 import { addStudentToClass, cloneClassTerm, confirmRosterImport, getClassTerm, previewRosterCopy, previewRosterImport, removeClassDetail, type CopyRoster, type RosterPreview } from "../api/classes";
-import { getSchoolYear, getSchoolYears } from "../api/schoolYears";
+import { getSemesters, getSemesterClasses } from "../api/schoolYears";
 import { getStudents } from "../api/students";
 import { problem } from "../api/requests";
 import { can } from "../auth/access";
 import { useSession } from "../auth/context";
 import PageCard from "../components/PageCard";
+import SchoolClassFilters from "../components/SchoolClassFilters";
 import { useRemote } from "../components/useRemote";
+import { useSchoolClasses } from "../components/useSchoolClasses";
 import { GENDER_LABEL, type ClassDetail } from "../types";
 
 type CopyTarget = { yearId: number; classId: number; term: number };
 type PreviewDialog = { kind: "excel"; result: RosterPreview; classId: number; term: number } | { kind: "copy"; result: RosterPreview; body: CopyRoster };
-const terms = [1, 2].map((value) => ({ value, label: `Học kỳ ${value}` }));
+
+function queryId(query: URLSearchParams, key: string) {
+  const value = Number(query.get(key));
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
 
 export default function ClassListPage() {
   const { actor } = useSession();
   const write = can(actor, "ROSTER_WRITE");
   const studentView = can(actor, "STUDENT_VIEW");
-  const [year, setYear] = useState<number>();
-  const [classId, setClassId] = useState<number>();
-  const [term, setTerm] = useState<number>();
+  const [query, setQuery] = useSearchParams();
+  const catalog = useSchoolClasses(queryId(query, "yearId"), queryId(query, "semesterId"));
+  const year = catalog.year?.id;
+  const semesterId = catalog.semester?.id;
+  const term = catalog.semester?.term;
+  const selectedId = queryId(query, "classTermId");
+  const classId = catalog.classes.value?.find((room) => room.id === selectedId)?.id;
   const [revision, setRevision] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,20 +45,21 @@ export default function ClassListPage() {
   const targetTerm = Form.useWatch("term", copyForm);
   const [preview, setPreview] = useState<PreviewDialog>();
   const [messages, holder] = message.useMessage();
-  const yearList = useRemote(getSchoolYears, "Không tải được năm học");
-  const loadYear = useCallback(() => getSchoolYear(year!), [year]);
-  const loadTarget = useCallback(() => getSchoolYear(targetYear!), [targetYear]);
+  const loadTargetSemesters = useCallback(() => getSemesters(targetYear!), [targetYear]);
+  const targetSemesters = useRemote(copyOpen && targetYear != null ? loadTargetSemesters : null, "Không tải được học kỳ đích");
+  const targetSemester = targetSemesters.value?.find((item) => item.term === targetTerm)?.id;
+  const loadTarget = useCallback(() => getSemesterClasses(targetSemester!), [targetSemester]);
   const loadRoster = useCallback(() => getClassTerm(classId!, term!), [classId, term]);
   const loadStudents = useCallback(() => getStudents({ page: 0, size: 30, keyword }), [keyword]);
-  const detail = useRemote(year != null ? loadYear : null, "Không tải được lớp");
-  const target = useRemote(copyOpen && targetYear != null ? loadTarget : null, "Không tải được lớp đích");
+  const target = useRemote(targetSemester != null ? loadTarget : null, "Không tải được lớp đích");
   const ready = classId != null && term != null;
   const roster = useRemote(ready ? loadRoster : null, "Không tải được danh sách lớp", revision);
   const students = useRemote(ready && write && studentView ? loadStudents : null, "Không tải được học sinh");
   const registered = useMemo(() => new Set((roster.value?.classDetail ?? []).map((r) => r.student.id)), [roster.value]);
-  const yearOptions = yearList.value?.map((r) => ({ value: r.id, label: r.year }));
-  const classOptions = detail.value?.grades.flatMap((r) => r.classes).map((r) => ({ value: r.id, label: r.name }));
-  const targets = target.value?.grades.flatMap((r) => r.classes).map((r) => ({ value: r.id, label: r.name }));
+  const yearOptions = catalog.years.value?.map((r) => ({ value: r.id, label: r.year }));
+  const classOptions = catalog.classes.value?.map((r) => ({ value: r.id, label: r.name }));
+  const targets = target.value?.map((r) => ({ value: r.id, label: r.name }));
+  const rosterError = catalog.years.error ?? catalog.semesters.error ?? catalog.classes.error ?? roster.error ?? students.error;
 
   async function perform(action: () => Promise<unknown>, onDone: () => void, failure: string) {
     setBusy(true);
@@ -95,7 +107,7 @@ export default function ClassListPage() {
   }
 
   const columns: ColumnsType<ClassDetail> = [
-    { title: "MSHS", dataIndex: ["student", "id"], width: 80 },
+    { title: "MSHS", key: "studentCode", width: 110, render: (_, item) => item.student.sourceCode ?? item.student.id },
     { title: "Họ và tên", dataIndex: ["student", "name"] },
     { title: "Ngày sinh", render: (_, item) => item.student.dob ? dayjs(item.student.dob).format("DD/MM/YYYY") : "–" },
     { title: "Giới tính", render: (_, item) => GENDER_LABEL[item.student.gender] },
@@ -107,12 +119,17 @@ export default function ClassListPage() {
   return <PageCard title="Lập danh sách lớp">
     {holder}
     <div className="print-hide">
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={8}><label htmlFor="roster-year">Năm học</label><Select id="roster-year" value={year} style={{ width: "100%" }} placeholder="Chọn năm học" loading={yearList.loading} options={yearOptions} onChange={(value) => { setYear(value); setClassId(undefined); setTerm(undefined); }} /></Col>
-        <Col xs={24} sm={8}><label htmlFor="roster-class">Lớp</label><Select id="roster-class" value={classId} style={{ width: "100%" }} placeholder="Chọn lớp" disabled={year == null} loading={detail.loading} options={classOptions} onChange={setClassId} /></Col>
-        <Col xs={24} sm={8}><label htmlFor="roster-term">Học kỳ</label><Select id="roster-term" value={term} style={{ width: "100%" }} placeholder="Chọn học kỳ" disabled={classId == null} options={terms} onChange={setTerm} /></Col>
-      </Row>
-      {(yearList.error || detail.error || roster.error || students.error) && <Alert type="error" showIcon title={yearList.error || detail.error || roster.error || students.error} style={{ marginBottom: 12 }} />}
+      <SchoolClassFilters prefix="roster" catalog={catalog}
+        onYear={(id) => setQuery({ yearId: String(id) })}
+        onSemester={(id) => setQuery({ yearId: String(year), semesterId: String(id) })}>
+        <Col xs={24} sm={8}>
+          <label htmlFor="roster-class">Lớp</label>
+          <Select<number> id="roster-class" value={classId} style={{ width: "100%" }} placeholder="Chọn lớp"
+            disabled={semesterId == null} loading={catalog.classes.loading} options={classOptions}
+            onChange={(id) => setQuery({ yearId: String(year), semesterId: String(semesterId), classTermId: String(id) })} />
+        </Col>
+      </SchoolClassFilters>
+      {rosterError && <Alert type="error" showIcon title={rosterError} style={{ marginBottom: 12 }} />}
       {ready && <Space wrap style={{ marginBottom: 12 }}>
         {write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${s.id} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
         {write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
@@ -121,9 +138,9 @@ export default function ClassListPage() {
       </Space>}
     </div>
     {ready ? <div className="report-print">
-      {roster.value && <p><strong>{yearOptions?.find((item) => item.value === year)?.label} · {roster.value.aclass.name} · Học kỳ {term}</strong> · Sĩ số: {roster.value.classDetail.length}</p>}
+      {roster.value && <p><strong>{catalog.year?.year} · {roster.value.aclass.name} · Học kỳ {term}</strong> · Sĩ số: {roster.value.aclass.total}</p>}
       <Table rowKey="id" size="small" columns={columns} dataSource={roster.value?.classDetail ?? []} loading={roster.loading} scroll={{ x: "max-content" }} pagination={false} />
-    </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn năm học, lớp và học kỳ để xem danh sách" />}
+    </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn năm học, học kỳ và lớp để xem danh sách" />}
     <Modal title="Nhập danh sách lớp từ Excel" open={importOpen} okText="Kiểm tra tệp" cancelText="Hủy" onCancel={() => setImportOpen(false)} onOk={() => void scanExcel()} okButtonProps={{ disabled: file == null }} confirmLoading={busy} destroyOnHidden>
       <p>Dùng trang tính đầu tiên. Dòng tiêu đề có một cột <strong>MSHS</strong>, mỗi dòng dữ liệu ghi một mã học sinh. Hỗ trợ .xlsx và .xls, tối đa 500 dòng và 2 MB.</p>
       <label htmlFor="roster-file">Tệp Excel</label>
@@ -134,10 +151,14 @@ export default function ClassListPage() {
       }} />
     </Modal>
     <Modal title="Sao chép lớp sang học kỳ khác" open={copyOpen} okText="Xem trước" cancelText="Hủy" onCancel={() => setCopyOpen(false)} onOk={() => copyForm.submit()} confirmLoading={busy} forceRender>
-      {target.error && <Alert type="error" showIcon title={target.error} />}
+      {(targetSemesters.error || target.error) && <Alert type="error" showIcon title={targetSemesters.error || target.error} />}
       <Form<CopyTarget> form={copyForm} layout="vertical" onFinish={scanCopy}>
         <Form.Item name="yearId" label="Năm học đích" rules={[{ required: true }]}><Select options={yearOptions} onChange={() => copyForm.setFieldsValue({ classId: undefined, term: undefined })} /></Form.Item>
-        <Form.Item name="term" label="Học kỳ đích" rules={[{ required: true }]}><Select disabled={targetYear == null} options={terms.filter((item) => targetYear !== year || item.value !== term)} /></Form.Item>
+        <Form.Item name="term" label="Học kỳ đích" rules={[{ required: true }]}>
+          <Select disabled={targetYear == null} loading={targetSemesters.loading} onChange={() => copyForm.setFieldValue("classId", undefined)}
+            options={targetSemesters.value?.filter((item) => targetYear !== year || item.term !== term)
+              .map((item) => ({ value: item.term, label: `Học kỳ ${item.term}` }))} />
+        </Form.Item>
         <Form.Item name="classId" label="Lớp đích" rules={[{ required: true }]}><Select disabled={targetTerm == null} loading={target.loading} options={targets} /></Form.Item>
         <p>Học sinh đang có trong lớp đích được giữ lại.</p>
       </Form>

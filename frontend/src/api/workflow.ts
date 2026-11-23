@@ -33,7 +33,8 @@ export interface GradeColumn {
   lockedAt: string | null;
   entries: Entry[];
 }
-export interface Gradebook { students: Pick<Student, "id" | "name">[]; columns: GradeColumn[] }
+export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode"> { subjectAverage: number | null }
+export interface Gradebook { students: GradebookStudent[]; columns: GradeColumn[] }
 export interface GradeScope { classTermId: number; semesterSubjectId: number }
 export interface GradeChangeRequest {
   id: number;

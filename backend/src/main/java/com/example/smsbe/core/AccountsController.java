@@ -83,10 +83,14 @@ public class AccountsController {
             id=insert(db,"INSERT INTO app_user (role_id,student_id,display_name,username,password_hash,is_active) VALUES (?,?,?,?,?,?)",
                     roleId,studentId,displayName,username,encoder.encode(supplied),active);
         } else {
-            one(db,ACCOUNTS+" WHERE u.id=?",ACCOUNT,"tài khoản",id);
+            String existingHash=one(db,"SELECT password_hash FROM app_user WHERE id=? FOR UPDATE",
+                    (rs,index)->rs.getString(1),"tài khoản",id);
+            if (active && Access.UNCONFIGURED_PASSWORD.equals(existingHash) && !changePassword) {
+                throw bad("Đặt mật khẩu riêng trước khi kích hoạt tài khoản đã nhập từ Excel.");
+            }
             db.update("UPDATE app_user SET role_id=?,student_id=?,display_name=?,username=?,is_active=? WHERE id=?",
                     roleId,studentId,displayName,username,active,id);
-            if (!active || !Access.TEACHER.equals(roleCode)) {
+            if (!Access.TEACHER.equals(roleCode)) {
                 db.update("UPDATE teaching_assignment SET is_active=FALSE WHERE teacher_user_id=? AND is_active=TRUE",id);
             }
             if (changePassword) db.update("UPDATE app_user SET password_hash=? WHERE id=?",encoder.encode(supplied),id);

@@ -1,6 +1,7 @@
 import client from "./client";
 import { create, read, remove, update } from "./requests";
 import type {
+  ClassInfo,
   ResponseWrapper,
   SchoolYear,
   SchoolYearDetail,
@@ -68,6 +69,8 @@ export async function updateClassInYear(
 
 export type SemesterSubject = { id: number; semesterId: number; subjectId: string; name: string; weight: number };
 
+export const getSemesters = (yearId: number) => read<Semester[]>(`/v1/school-year/${yearId}/semesters`);
+export const getSemesterClasses = (id: number) => read<ClassInfo[]>(`/v1/school-year/semesters/${id}/classes`);
 export const getSemesterSubjects = (id: number) => read<SemesterSubject[]>(`/v1/school-year/semesters/${id}/subjects`);
 export const addSemesterSubject = (id: number, body: { subjectId: string; weight?: number }) =>
   create<SemesterSubject>(`/v1/school-year/semesters/${id}/subjects`, body);

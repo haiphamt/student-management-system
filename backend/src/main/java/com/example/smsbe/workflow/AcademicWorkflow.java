@@ -76,12 +76,13 @@ public class AcademicWorkflow {
                 "permissions", actor.permissions());
     }
 
+    @Transactional(readOnly=true)
     public Map<String, Object> gradebook(int classId, int subjectId) {
         Actor actor = access.require("GRADE_VIEW");
-        scope(classId, subjectId);
+        int semesterId = scope(classId, subjectId);
         access.requireTeaching(actor, classId, subjectId);
         var students = db.queryForList("""
-                SELECT DISTINCT st.id,st.name FROM class_detail cd JOIN student st ON st.id=cd.student_id
+                SELECT DISTINCT st.id,st.name,st.source_code sourceCode FROM class_detail cd JOIN student st ON st.id=cd.student_id
                 WHERE cd.class_term_id=? AND st.deleted_at IS NULL ORDER BY st.name,st.id
                 """, classId);
         var columns = db.queryForList("""
@@ -100,6 +101,8 @@ public class AcademicWorkflow {
             details.computeIfAbsent(sheet, k -> new ArrayList<>()).add(row);
         }
         for (var c : columns) c.put("entries", details.getOrDefault(((Number)c.get("id")).intValue(), List.of()));
+        var averages=AcademicReports.subjectScores(db,classId,subjectId,semester(semesterId,false));
+        for (var student:students) student.put("subjectAverage",averages.get(((Number)student.get("id")).intValue()));
         return Map.of("students", students, "columns", columns);
     }
 

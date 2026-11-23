@@ -34,9 +34,9 @@ public class AcademicReports {
     public record Archive(int id, int semesterId, Integer semesterSubjectId, Integer classTermId,
                           LocalDateTime asOf, LocalDateTime publishedAt, Integer previousPublicationId,
                           List<ResultRow> rows, List<Map<String,Object>> changes) { }
-    public record StudentResult(int id, String name, String className, BigDecimal semester1, BigDecimal semester2) { }
+    public record StudentResult(int id, String sourceCode, String name, String className, BigDecimal semester1, BigDecimal semester2) { }
     public record StudentSearch(List<StudentResult> content, long totalItems) { }
-    record Pupil(int id, String name) { }
+    record Pupil(int id, String name, String sourceCode) { }
     record StudentRoom(int term, int roomId, String roomName, int semesterId) { }
     record Subject(int id, BigDecimal weight) { }
     record Room(int id, String name) { }
@@ -48,7 +48,7 @@ public class AcademicReports {
     private static final String SAME_SCOPE="semester_id=? AND semester_subject_id <=> ? AND class_term_id <=> ?";
     private static final String STUDENT_SEARCH_FROM="""
             FROM student st WHERE st.deleted_at IS NULL
-            AND (CAST(st.id AS CHAR)=? OR st.name LIKE ? ESCAPE '!' OR EXISTS (
+            AND (CAST(st.id AS CHAR)=? OR st.source_code=? OR st.name LIKE ? ESCAPE '!' OR EXISTS (
                 SELECT 1 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
                 JOIN semester s ON s.id=c.semester_id
                 WHERE d.student_id=st.id AND s.school_year_id=? AND c.name LIKE ? ESCAPE '!'))
@@ -80,9 +80,9 @@ public class AcademicReports {
         if (yearId < 1 || page < 0 || size < 1 || size > 50 || keyword.length() > 255) throw bad("Thông tin tra cứu không hợp lệ.");
         String term=keyword.trim();
         String pattern="%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        var pupils=db.query("SELECT st.id,st.name "+STUDENT_SEARCH_FROM+" ORDER BY st.name,st.id LIMIT ? OFFSET ?",
-                (rs,row)->new Pupil(rs.getInt(1),rs.getString(2)),term,pattern,yearId,pattern,yearId,yearId,size,(long)page*size);
-        long count=db.queryForObject("SELECT COUNT(*) "+STUDENT_SEARCH_FROM,Long.class,term,pattern,yearId,pattern,yearId,yearId);
+        var pupils=db.query("SELECT st.id,st.name,st.source_code "+STUDENT_SEARCH_FROM+" ORDER BY st.name,st.id LIMIT ? OFFSET ?",
+                (rs,row)->new Pupil(rs.getInt(1),rs.getString(2),rs.getString(3)),term,term,pattern,yearId,pattern,yearId,yearId,size,(long)page*size);
+        long count=db.queryForObject("SELECT COUNT(*) "+STUDENT_SEARCH_FROM,Long.class,term,term,pattern,yearId,pattern,yearId,yearId);
         List<StudentResult> rows=new ArrayList<>();
         Map<Integer, Map<Integer, BigDecimal>> roomScores=new LinkedHashMap<>();
         LocalDateTime at=now();
@@ -98,12 +98,12 @@ public class AcademicReports {
                 roomName=room.roomName();
                 var results=roomScores.computeIfAbsent(room.roomId(),ignored->{
                     Semester semester=workflow.semester(room.semesterId(),false);
-                    return scoresByStudent(new Room(room.roomId(),room.roomName()),subjects(room.semesterId(),null),semester,asOf(semester,at),false);
+                    return scoresByStudent(db,room.roomId(),subjects(room.semesterId(),null),semester,asOf(semester,at),false);
                 });
                 if (room.term()==0) first=results.get(pupil.id());
                 else second=results.get(pupil.id());
             }
-            rows.add(new StudentResult(pupil.id(),pupil.name(),roomName,first,second));
+            rows.add(new StudentResult(pupil.id(),pupil.sourceCode(),pupil.name(),roomName,first,second));
         }
         return new StudentSearch(rows,count);
     }
@@ -156,7 +156,7 @@ public class AcademicReports {
     }
 
     private ResultRow summarize(Room room, List<Subject> subjects, Semester semester, LocalDateTime asOf, boolean bySubject) {
-        var results=scoresByStudent(room,subjects,semester,asOf,bySubject);
+        var results=scoresByStudent(db,room.id(),subjects,semester,asOf,bySubject);
         if (results.isEmpty()) return new ResultRow(room.id(),room.name(),0,0,null,0);
         BigDecimal pass=bySubject?semester.passSubject():semester.passTerm();
         int passed=0;
@@ -169,11 +169,16 @@ public class AcademicReports {
         return new ResultRow(room.id(),room.name(),results.size(),passed,rate,missing);
     }
 
-    private Map<Integer,BigDecimal> scoresByStudent(Room room, List<Subject> subjects, Semester semester, LocalDateTime asOf, boolean bySubject) {
+    static Map<Integer,BigDecimal> subjectScores(JdbcTemplate db, int classId, int subjectId, Semester semester) {
+        return scoresByStudent(db,classId,List.of(new Subject(subjectId,BigDecimal.ONE)),semester,asOf(semester,now()),true);
+    }
+
+    private static Map<Integer,BigDecimal> scoresByStudent(JdbcTemplate db, int roomId, List<Subject> subjects,
+                                                            Semester semester, LocalDateTime asOf, boolean bySubject) {
         List<Integer> roster=db.queryForList("""
                 SELECT DISTINCT cd.student_id FROM class_detail cd JOIN student st ON st.id=cd.student_id
                 WHERE cd.class_term_id=? AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?) AND st.deleted_at IS NULL
-                """,Integer.class,room.id(),asOf,asOf);
+                """,Integer.class,roomId,asOf,asOf);
         if (roster.isEmpty()) return Map.of();
 
         List<Mark> scores=db.query("""
@@ -184,7 +189,7 @@ public class AcademicReports {
                     AND ss.assessed_on<=? AND cd.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
                     AND (cd.valid_to IS NULL OR cd.valid_to>ss.assessed_on)
                 """,(rs,i)->new Mark(rs.getInt(1),rs.getInt(2),rs.getInt(3),rs.getBigDecimal(4),rs.getBigDecimal(5),rs.getBoolean(6)),
-                room.id(),asOf,asOf,asOf.toLocalDate());
+                roomId,asOf,asOf,asOf.toLocalDate());
         var byStudent=scores.stream().collect(Collectors.groupingBy(Mark::studentId,Collectors.groupingBy(Mark::subjectId)));
         Map<Integer,BigDecimal> results=new LinkedHashMap<>();
         for(int id:roster) {

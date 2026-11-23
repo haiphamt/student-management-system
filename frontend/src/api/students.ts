@@ -18,6 +18,7 @@ export interface StudentPayload {
 
 export interface StudentResult {
   id: number;
+  sourceCode?: string | null;
   name: string;
   className: string | null;
   semester1: number | null;
@@ -32,6 +33,7 @@ export async function getStudents(params: {
   page?: number;
   size?: number;
   keyword?: string;
+  classTermId?: number;
 }): Promise<PageWrapper<Student>> {
   const { data } = await client.get<ResponseWrapper<PageWrapper<Student>>>(
     "/v1/student",

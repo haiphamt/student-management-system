@@ -1,14 +1,14 @@
-import { Alert, Button, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, message } from "antd";
+import { Alert, Button, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, message } from "antd";
 import { useCallback, useState } from "react";
 import dayjs, { type Dayjs } from "dayjs";
-import { addColumn, getGradebook, getHistory, getWorkflow, lockColumn, saveEntries, semesterLabel, submitRequest, type GradeColumn } from "../api/workflow";
+import { addColumn, getGradebook, getHistory, getWorkflow, lockColumn, saveEntries, semesterLabel, submitRequest, type GradebookStudent, type GradeColumn } from "../api/workflow";
 import { problem } from "../api/requests";
 import { can } from "../auth/access";
 import { useSession } from "../auth/context";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 
-type StudentRow = { id: number; name: string };
+const gradeFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 type ColumnForm = { scoreTypeId: number; columnNo: number; assessedOn: Dayjs };
 type RequestForm = { proposedScore: number; reason: string };
 
@@ -23,7 +23,7 @@ export default function GradeBookPage() {
   const [working, setWorking] = useState(false);
   const [newColumn, setNewColumn] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [request, setRequest] = useState<{ column: GradeColumn; student: StudentRow; score: number }>();
+  const [request, setRequest] = useState<{ column: GradeColumn; student: GradebookStudent; score: number }>();
   const [columnForm] = Form.useForm<ColumnForm>();
   const [requestForm] = Form.useForm<RequestForm>();
   const [notifications, holder] = message.useMessage();
@@ -70,9 +70,9 @@ export default function GradeBookPage() {
       <Button onClick={() => setHistoryOpen(true)}>Lịch sử sửa điểm</Button>
     </Space>}
     {!hasSelection && !catalog.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn học kỳ, lớp và môn để xem bảng điểm" />}
-    {hasSelection && <Table<StudentRow> rowKey="id" size="small" scroll={{ x: "max-content" }} loading={book.loading} dataSource={book.value?.students ?? []} pagination={{ pageSize: 15 }}
+    {hasSelection && <Table<GradebookStudent> rowKey="id" size="small" scroll={{ x: "max-content" }} loading={book.loading} dataSource={book.value?.students ?? []} pagination={{ pageSize: 15 }}
       columns={[
-        { title: "MSHS", dataIndex: "id", width: 80 },
+        { title: "MSHS", key: "studentCode", width: 110, render: (_, student) => student.sourceCode ?? student.id },
         { title: "Họ và tên", dataIndex: "name", width: 170 },
         ...(book.value?.columns ?? []).map((column) => {
           const pending = drafts[column.id];
@@ -95,7 +95,7 @@ export default function GradeBookPage() {
                 {lock && <Popconfirm title="Chốt điểm cột này?" description="Điểm đã chốt được sửa qua yêu cầu xét duyệt." disabled={Boolean(pending) || working} onConfirm={() => perform(() => lockColumn(column.id), "Đã chốt điểm", "Không chốt được điểm")}><Button size="small" disabled={Boolean(pending) || working}>Chốt</Button></Popconfirm>}
               </Space>}
             </Space>,
-            render: (_: unknown, student: StudentRow) => {
+            render: (_: unknown, student: GradebookStudent) => {
               const current: number | undefined = store[student.id];
               if (!column.lockedAt && write && semesterOpen) {
                 const value = pending && Object.hasOwn(pending, student.id) ? pending[student.id] : (current ?? null);
@@ -108,6 +108,12 @@ export default function GradeBookPage() {
             },
           };
         }),
+        {
+          title: "Điểm TB", dataIndex: "subjectAverage", key: "subjectAverage", align: "right", width: 132,
+          render: (_, student) => student.subjectAverage == null
+            ? <Typography.Text type="secondary">Chưa đủ điểm</Typography.Text>
+            : <Typography.Text strong>{gradeFormat.format(student.subjectAverage)}</Typography.Text>,
+        },
       ]}
     />}
     <Modal title="Thêm cột điểm" open={newColumn} onCancel={() => setNewColumn(false)} okText="Thêm" cancelText="Hủy" confirmLoading={working} onOk={() => columnForm.submit()}>

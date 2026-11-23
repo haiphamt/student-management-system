@@ -18,9 +18,11 @@ export const roleLabel: Record<Role, string> = {
 
 export const access = {
   "/students/add": "STUDENT_WRITE",
+  "/students": "STUDENT_VIEW",
   "/students/search": "STUDENT_VIEW",
   "/students/edit": "STUDENT_WRITE",
   "/school-years": "SCHOOL_VIEW",
+  "/classes": "SCHOOL_VIEW",
   "/class-list": "ROSTER_VIEW",
   "/teaching": "TEACHING_VIEW",
   "/transcript": "GRADE_VIEW",
@@ -30,6 +32,7 @@ export const access = {
   "/me": "SELF_VIEW",
   "/accounts": "USER_MANAGE",
   "/roles": "ROLE_MANAGE",
+  "/import-data": "USER_MANAGE",
   "/config/student-rules": "CONFIG_VIEW",
   "/config/class-rules": "CONFIG_VIEW",
   "/config/subject-rules": "CONFIG_VIEW",
@@ -46,5 +49,9 @@ export function can(actor: Actor | null, required: string | readonly string[]): 
 }
 
 export function firstPath(actor: Actor | null): AppPath | undefined {
-  return (Object.keys(access) as AppPath[]).find((path) => can(actor, access[path]));
+  return (Object.keys(access) as AppPath[]).find((path) => canOpen(actor, path));
+}
+
+export function canOpen(actor: Actor | null, path: AppPath): boolean {
+  return (path !== "/import-data" || actor?.role === "ADMIN") && can(actor, access[path]);
 }
