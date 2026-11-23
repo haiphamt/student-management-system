@@ -24,7 +24,7 @@ public class InitialAdministrator implements ApplicationRunner {
                                 @Value("${BOOTSTRAP_ADMIN_PASSWORD:}") String password) {
         this.db = db;
         this.passwords = passwords;
-        this.username = username.strip();
+        this.username = AccountUsername.normalize(username);
         this.displayName = displayName.strip();
         this.password = password;
     }
@@ -39,7 +39,7 @@ public class InitialAdministrator implements ApplicationRunner {
                 "SELECT COUNT(*) FROM app_user WHERE role_id=? AND is_active=TRUE", Integer.class, adminRole);
         if (activeAdministrators != null && activeAdministrators > 0) return;
 
-        if (!username.matches("[A-Za-z0-9_.-]{3,100}") || displayName.isEmpty() || displayName.length() > 255
+        if (!AccountUsername.isValid(username) || displayName.isEmpty() || displayName.length() > 255
                 || password.isBlank() || password.length() < 12
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new IllegalStateException("Cần tên đăng nhập, họ tên và mật khẩu hợp lệ để tạo quản trị viên đầu tiên.");

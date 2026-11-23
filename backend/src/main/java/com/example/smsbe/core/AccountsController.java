@@ -1,6 +1,7 @@
 package com.example.smsbe.core;
 
 import com.example.smsbe.access.Access;
+import com.example.smsbe.access.AccountUsername;
 import com.example.smsbe.response.ResponseWrapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -26,6 +27,7 @@ public class AccountsController {
             r.getString("display_name"), r.getString("role"), r.getObject("student_id", Integer.class), r.getBoolean("is_active"));
 
     record Account(int id, String username, String displayName, String role, Integer studentId, boolean active) {}
+    record LoginDetails(String username, String passwordHash) {}
     record SaveAccount(String username, String displayName, String role, Integer studentId, Boolean active, String password) {}
     record Role(int id, String code, String name, List<String> permissions) {}
     record Permission(String code, String name) {}
@@ -65,9 +67,20 @@ public class AccountsController {
     }
 
     private Account save(Integer id, SaveAccount body) {
-        String username=required(body.username(),100,"Tên đăng nhập");
+        String requestedUsername=required(body.username(),100,"Tên đăng nhập");
+        LoginDetails existing=id==null ? null : one(db,
+                "SELECT username,password_hash FROM app_user WHERE id=? FOR UPDATE",
+                (rs,index)->new LoginDetails(rs.getString(1),rs.getString(2)),"tài khoản",id);
+        String username=existing!=null && existing.username().equals(requestedUsername)
+                ? existing.username() : AccountUsername.normalize(requestedUsername);
+        if ((existing==null || !username.equals(existing.username())) && !AccountUsername.isValid(username)) {
+            throw bad(AccountUsername.FORMAT_MESSAGE);
+        }
         String displayName=required(body.displayName(),255,"Họ tên");
-        if (!username.matches("[A-Za-z0-9_.-]{3,100}")) throw bad("Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch nối, ít nhất 3 ký tự.");
+        if ((existing==null || !username.equals(existing.username())) &&
+                !db.queryForList("SELECT id FROM app_user WHERE username=?", Integer.class,username).isEmpty()) {
+            throw conflict("Tên đăng nhập đã được sử dụng.");
+        }
         String roleCode=required(body.role(),32,"Nhóm quyền");
         int roleId=one(db,"SELECT id FROM app_role WHERE code=?",(r,n)->r.getInt(1),"nhóm quyền",roleCode);
         Integer studentId=body.studentId();
@@ -83,9 +96,7 @@ public class AccountsController {
             id=insert(db,"INSERT INTO app_user (role_id,student_id,display_name,username,password_hash,is_active) VALUES (?,?,?,?,?,?)",
                     roleId,studentId,displayName,username,encoder.encode(supplied),active);
         } else {
-            String existingHash=one(db,"SELECT password_hash FROM app_user WHERE id=? FOR UPDATE",
-                    (rs,index)->rs.getString(1),"tài khoản",id);
-            if (active && Access.UNCONFIGURED_PASSWORD.equals(existingHash) && !changePassword) {
+            if (active && Access.UNCONFIGURED_PASSWORD.equals(existing.passwordHash()) && !changePassword) {
                 throw bad("Đặt mật khẩu riêng trước khi kích hoạt tài khoản đã nhập từ Excel.");
             }
             db.update("UPDATE app_user SET role_id=?,student_id=?,display_name=?,username=?,is_active=? WHERE id=?",

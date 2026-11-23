@@ -1,6 +1,7 @@
 package com.example.smsbe.importdata;
 
 import com.example.smsbe.access.Access;
+import com.example.smsbe.access.AccountUsername;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -540,9 +541,9 @@ public class SchoolImport {
     }
 
     private static String username(Line line, int column) {
-        String username = line.required(column, 100);
-        check(username.matches("[A-Za-z0-9_.-]{3,100}"), "Tên đăng nhập chỉ dùng chữ, số, dấu chấm, gạch dưới hoặc gạch nối.");
-        return codeKey(username);
+        String username = AccountUsername.normalize(line.required(column, 100));
+        check(AccountUsername.isValid(username), AccountUsername.FORMAT_MESSAGE);
+        return username;
     }
 
     private static String choose(Map<String, String> values, String input, String label) {

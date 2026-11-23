@@ -6,7 +6,7 @@
 
 1. Mở Docker Desktop.
 2. Sao chép `.env.example` thành `.env`. Dùng mật khẩu MySQL riêng và khóa JWT ngẫu nhiên dạng Base64 tối thiểu 32 byte.
-3. Khi khởi tạo CSDL mới, đặt `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_NAME` và `BOOTSTRAP_ADMIN_PASSWORD` trong `.env`. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte.
+3. Khi khởi tạo CSDL mới, đặt `BOOTSTRAP_ADMIN_USERNAME` theo định dạng `@qlhs.com`, `BOOTSTRAP_ADMIN_NAME` và `BOOTSTRAP_ADMIN_PASSWORD` trong `.env`. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte.
 4. Tại thư mục gốc, chạy `docker compose up -d --build`.
 5. Mở [giao diện](http://localhost:5174). [Tài liệu API](http://localhost:8081/swagger-ui/index.html) nằm ở backend.
 
@@ -17,7 +17,8 @@ Khởi tạo mặc định tạo cấu trúc CSDL, danh mục và các vai trò.
 1. Đăng nhập bằng tài khoản quản trị và mở **Quản trị → Nhập dữ liệu**.
 2. Chọn tệp `.xlsx`. Tệp gồm các trang **Năm học và học kỳ**, **Lớp**, **Môn áp dụng**, **Học sinh**, **Xếp lớp**, **Giáo viên**, **Tài khoản** và **Phân công giảng dạy**. Trang hướng dẫn là tùy chọn.
 3. Xem trước kết quả, sửa các lỗi theo trang và dòng, rồi xác nhận nhập. Dùng cùng mã học sinh nguồn ở các trang Học sinh, Xếp lớp và Tài khoản.
-4. Tại **Quản trị → Tài khoản**, đặt mật khẩu riêng và bật trạng thái hoạt động cho từng tài khoản mới. Tệp Excel lưu tên đăng nhập và vai trò.
+4. Dùng tên đăng nhập `@qlhs.com` ở trang **Tài khoản** và **Giáo viên**. Phần trước `@` dùng chữ không dấu và chữ số. Giao diện gợi ý bằng tên, họ và chữ cái đầu của tên đệm. Khi trùng, thêm số trước `@`.
+5. Tại **Quản trị → Tài khoản**, đặt mật khẩu riêng và bật trạng thái hoạt động cho từng tài khoản mới.
 
 ## Sử dụng
 

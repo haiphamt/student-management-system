@@ -56,6 +56,7 @@ export default function LoginPage() {
             <Input
               aria-label="Tên đăng nhập"
               autoComplete="username"
+              inputMode="email"
               prefix={<UserOutlined />}
               placeholder="Tên đăng nhập"
             />

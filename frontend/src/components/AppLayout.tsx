@@ -23,7 +23,7 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { canOpen, roleLabel, type AppPath } from "../auth/access";
+import { canOpen, type AppPath } from "../auth/access";
 import { useSession } from "../auth/context";
 
 const { Sider, Content } = Layout;
@@ -87,7 +87,6 @@ export default function AppLayout() {
         .sms-sider .ant-layout-sider-children { height: 100%; display: flex; flex-direction: column; }
         .sms-logo { padding: 14px 20px; font-size: 17px; font-weight: 700; color: #1f1f1f; }
         .sms-menu { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 4px; }
-        .sms-identity { padding: 0 20px 10px; color: #595959; font-size: 12px; }
         .sms-header { display: flex; align-items: center; gap: 10px; padding: 7px 20px;
           color: #1f1f1f; font-weight: 600; font-size: 14px; margin-top: 4px; }
         .sms-item { display: flex; align-items: center; gap: 10px; margin: 2px 12px; padding: 6px 12px;
@@ -101,13 +100,12 @@ export default function AppLayout() {
         .sms-logout:hover { color: rgba(0,0,0,0.85); }
         @media (max-width: 720px) {
           .sms-sider.ant-layout-sider { flex-basis: 54px !important; width: 54px !important; min-width: 54px !important; max-width: 54px !important; }
-          .sms-logo, .sms-identity, .sms-header, .sms-item span:not(.anticon), .sms-logout span:not(.anticon) { display: none; }
+          .sms-logo, .sms-header, .sms-item span:not(.anticon), .sms-logout span:not(.anticon) { display: none; }
           .sms-item, .sms-item.child { justify-content: center; margin: 4px; padding: 10px; }
         }
       `}</style>
       <Sider theme="light" width={240} className="sms-sider">
         <div className="sms-logo">Quản lý học sinh</div>
-        {actor && <div className="sms-identity">{actor.displayName} · {roleLabel[actor.role]}</div>}
         <nav className="sms-menu" aria-label="Điều hướng chính">
           {visible.map((e, i) =>
             e.kind === "header" ? (
