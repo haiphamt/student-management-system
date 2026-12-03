@@ -10,8 +10,8 @@ import { useRemote } from "../../components/useRemote";
 import type { Semester } from "../../types";
 
 const statusLabel = { PLANNED: "Dự kiến", OPEN: "Đang mở", CLOSED: "Đã đóng" };
-const formulaLabel = { WEIGHTED_PER_SCORE: "Áp hệ số cho từng điểm", WEIGHTED_PER_TYPE: "Tính trung bình từng loại rồi áp hệ số" };
-type Settings = Omit<Semester, "id" | "schoolYearId" | "term" | "startDate" | "endDate"> & { startDate: Dayjs; endDate: Dayjs };
+type Settings = Omit<Semester, "id" | "schoolYearId" | "term" | "startDate" | "endDate" | "subjectFormula" | "gradeEntryDeadline">
+  & { startDate: Dayjs; endDate: Dayjs; gradeEntryDeadline?: Dayjs | null };
 type SubjectInput = { subjectId: string; weight?: number };
 
 export default function SemesterSettings({ semesters, writable, refresh }: { semesters: Semester[]; writable: boolean; refresh: () => void }) {
@@ -34,7 +34,12 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
   const save = async (value: Settings) => {
     setBusy(true);
     try {
-      await saveSemester(semester.id, { ...value, startDate: value.startDate.format("YYYY-MM-DD"), endDate: value.endDate.format("YYYY-MM-DD") });
+      const { startDate, endDate, gradeEntryDeadline, ...settings } = value;
+      await saveSemester(semester.id, {
+        ...settings, startDate: startDate.format("YYYY-MM-DD"), endDate: endDate.format("YYYY-MM-DD"),
+        gradeEntryDeadline: gradeEntryDeadline?.format("YYYY-MM-DDTHH:mm:ss") ?? null,
+        clearGradeEntryDeadline: gradeEntryDeadline == null,
+      });
       setSettingsOpen(false);
       notice.success("Đã lưu học kỳ");
       refresh();
@@ -77,23 +82,26 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
       { key: "subject", label: "Điểm đạt môn", children: semester.subjectPassScore },
       { key: "term", label: "Điểm đạt học kỳ", children: semester.termPassScore },
       { key: "scale", label: "Số chữ số thập phân", children: semester.scoreScale },
-      { key: "formula", label: "Cách tính điểm môn", children: formulaLabel[semester.subjectFormula] },
+      { key: "formula", label: "Cách tính điểm môn", children: "Áp hệ số cho từng điểm" },
+      { key: "deadline", label: "Hạn nhập điểm (giờ Việt Nam)", children: semester.gradeEntryDeadline
+          ? dayjs(semester.gradeEntryDeadline).format("DD/MM/YYYY HH:mm") : "Chốt từng cột" },
     ]} />
     {writable && <Button onClick={() => {
-      settings.setFieldsValue({ ...semester, startDate: dayjs(semester.startDate), endDate: dayjs(semester.endDate) });
+      settings.setFieldsValue({ ...semester, startDate: dayjs(semester.startDate), endDate: dayjs(semester.endDate),
+        gradeEntryDeadline: semester.gradeEntryDeadline ? dayjs(semester.gradeEntryDeadline) : null });
       setSettingsOpen(true);
     }}>Sửa học kỳ</Button>}
     <h3 style={{ marginBottom: 0 }}>Môn học áp dụng</h3>
     {writable && <Button type="primary" onClick={() => { subject.resetFields(); setSubjectOpen(true); }}>Thêm môn áp dụng</Button>}
     {records.error && <Alert type="error" showIcon title={records.error} />}
-    <Table<SemesterSubject> rowKey="id" size="small" bordered loading={records.loading} dataSource={records.value} pagination={false} columns={[
+    <Table<SemesterSubject> rowKey="id" size="small" bordered loading={records.loading} dataSource={records.value} pagination={false} scroll={{ x: "max-content" }} columns={[
       { title: "Mã môn", dataIndex: "subjectId" },
       { title: "Môn học", dataIndex: "name" },
       { title: "Hệ số môn", dataIndex: "weight" },
       ...(writable ? [{ title: "Hành động", key: "actions", render: (_: unknown, row: SemesterSubject) => <Popconfirm title="Bỏ môn khỏi học kỳ?" onConfirm={() => remove(row.id)}><Button type="link" danger>Bỏ áp dụng</Button></Popconfirm> }] : []),
     ]} />
-    <Modal title={`Sửa học kỳ ${semester.term}`} forceRender open={settingsOpen} okText="Lưu" cancelText="Hủy" confirmLoading={busy} onOk={() => settings.submit()} onCancel={() => setSettingsOpen(false)}>
-      <Form form={settings} layout="vertical" onFinish={save}>
+    <Modal className="sms-form-dialog" title={`Sửa học kỳ ${semester.term}`} forceRender open={settingsOpen} okText="Lưu" cancelText="Hủy" confirmLoading={busy} onOk={() => settings.submit()} onCancel={() => setSettingsOpen(false)}>
+      <Form form={settings} layout="vertical" size="large" onFinish={save}>
         <Row gutter={12}>
           <Col span={12}><Form.Item label="Ngày bắt đầu" name="startDate" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: "100%" }} /></Form.Item></Col>
           <Col span={12}><Form.Item label="Ngày kết thúc" name="endDate" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: "100%" }} /></Form.Item></Col>
@@ -108,11 +116,14 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
           <Col span={12}><Form.Item label="Điểm đạt môn" name="subjectPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} /></Form.Item></Col>
           <Col span={12}><Form.Item label="Điểm đạt học kỳ" name="termPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} /></Form.Item></Col>
         </Row>
-        <Form.Item label="Cách tính điểm môn" name="subjectFormula" rules={[{ required: true }]}><Select options={Object.entries(formulaLabel).map(([value, label]) => ({ value, label }))} /></Form.Item>
+        <Form.Item label="Hạn nhập điểm (giờ Việt Nam)" name="gradeEntryDeadline"
+          extra="Đến hạn, các cột tự chốt. Sau đó giáo viên gửi đề nghị để điều chỉnh điểm.">
+          <DatePicker format="DD/MM/YYYY HH:mm" showTime={{ format: "HH:mm" }} style={{ width: "100%" }} />
+        </Form.Item>
       </Form>
     </Modal>
-    <Modal title="Thêm môn áp dụng" forceRender open={subjectOpen} okText="Thêm" cancelText="Hủy" confirmLoading={busy} onOk={() => subject.submit()} onCancel={() => setSubjectOpen(false)}>
-      <Form form={subject} layout="vertical" onFinish={add}>
+    <Modal className="sms-form-dialog" title="Thêm môn áp dụng" forceRender open={subjectOpen} okText="Thêm" cancelText="Hủy" confirmLoading={busy} onOk={() => subject.submit()} onCancel={() => setSubjectOpen(false)}>
+      <Form form={subject} layout="vertical" size="large" onFinish={add}>
         {catalog.error && <Alert showIcon type="warning" title={catalog.error} />}
         <Form.Item label={catalog.value ? "Môn học" : "Mã môn"} name="subjectId" rules={[{ required: true }]}>
           {catalog.value ? <Select options={catalog.value.filter((s) => !records.value?.some((row) => row.subjectId === s.id)).map((s) => ({ value: s.id, label: s.subject }))} /> : <Input />}

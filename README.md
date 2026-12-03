@@ -14,9 +14,11 @@ Khởi tạo mặc định tạo cấu trúc CSDL, danh mục và các vai trò.
 
 ## Nhập dữ liệu Excel
 
-1. Đăng nhập bằng tài khoản quản trị và mở **Quản trị → Nhập dữ liệu**.
+Giáo vụ dùng **Học sinh → Nhập hồ sơ học sinh từ Excel** để tiếp nhận học sinh mới. Mẫu tiếp nhận chỉ cần dữ liệu hồ sơ. Hệ thống cấp mã dạng `HS000001` sau khi lưu.
+
+1. Đăng nhập bằng tài khoản quản trị và mở **Nhập dữ liệu tổng hợp** khi cần chuyển dữ liệu cũ.
 2. Chọn tệp `.xlsx`. Tệp gồm các trang **Năm học và học kỳ**, **Lớp**, **Môn áp dụng**, **Học sinh**, **Xếp lớp**, **Giáo viên**, **Tài khoản** và **Phân công giảng dạy**. Trang hướng dẫn là tùy chọn.
-3. Xem trước kết quả, sửa các lỗi theo trang và dòng, rồi xác nhận nhập. Dùng cùng mã học sinh nguồn ở các trang Học sinh, Xếp lớp và Tài khoản.
+3. Xem trước kết quả, sửa các lỗi theo trang và dòng, rồi xác nhận nhập. Dùng cùng mã học sinh nguồn ở các trang Học sinh, Xếp lớp và Tài khoản để liên kết dữ liệu cũ.
 4. Dùng tên đăng nhập `@qlhs.com` ở trang **Tài khoản** và **Giáo viên**. Phần trước `@` dùng chữ không dấu và chữ số. Giao diện gợi ý bằng tên, họ và chữ cái đầu của tên đệm. Khi trùng, thêm số trước `@`.
 5. Tại **Quản trị → Tài khoản**, đặt mật khẩu riêng và bật trạng thái hoạt động cho từng tài khoản mới.
 

@@ -1,0 +1,108 @@
+.sms-notice {
+  --notice-accent: #43536a;
+  --notice-line: #dce2ea;
+  --notice-tint: #f2f5f9;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--notice-line);
+  border-radius: 10px;
+  background: #fff;
+  color: #202833;
+  line-height: 1.45;
+}
+
+.sms-notice--error,
+.sms-notice--expired {
+  --notice-accent: #a7202a;
+  --notice-line: #edccd0;
+  --notice-tint: #fff0f1;
+}
+
+.sms-notice--expired,
+.sms-notice--error[data-banner] {
+  background: #fff7f7;
+}
+
+.sms-notice--success {
+  --notice-accent: #176443;
+  --notice-line: #cde5d7;
+  --notice-tint: #eaf6ef;
+}
+
+.sms-notice[data-banner] {
+  display: block;
+}
+
+.sms-notice--success[data-banner] {
+  --notice-line: #e1e5e9;
+}
+
+.sms-notice-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--notice-tint);
+  color: var(--notice-accent);
+  font-size: 16px;
+}
+
+.sms-notice-content {
+  display: flex;
+  min-height: 32px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px 20px;
+}
+
+.sms-notice-copy { flex: 1 1 20rem; min-width: 0; }
+.sms-notice-title { margin: 0; font-weight: 700; font-size: 15px; }
+.sms-notice--error .sms-notice-title,
+.sms-notice--expired .sms-notice-title { color: var(--notice-accent); }
+
+.sms-notice-description,
+.sms-notice-detail {
+  margin: 0;
+  color: #465264;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sms-notice-description { margin-top: 3px; }
+.sms-notice-description a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
+
+.sms-notice-detail .sms-notice-link {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sms-notice-detail time {
+  color: var(--notice-accent);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sms-notice-stats {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--notice-line);
+}
+
+.sms-notice-stats > div { display: flex; align-items: baseline; gap: 7px; }
+.sms-notice-stats dt { color: #465264; font-size: 13px; }
+.sms-notice-stats dd { margin: 0; color: #202833; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 575px) {
+  .sms-notice { padding: 12px; column-gap: 9px; }
+  .sms-notice-icon { width: 28px; height: 28px; }
+  .sms-notice-stats { gap: 6px 16px; }
+}

@@ -7,11 +7,13 @@ export interface Account {
   displayName: string;
   role: Role;
   studentId: number | null;
+  studentCode?: string | null;
   active: boolean;
 }
 
 export type AccountInput = Omit<Account, "id"> & { password?: string };
 export interface RoleConfig { id: number; code: Role; name: string; permissions: string[] }
+export type RoleInput = Omit<RoleConfig, "id">;
 export interface Permission { code: string; name: string }
 export interface Teacher { id: number; displayName: string; username: string }
 export interface TeachingAssignment {
@@ -30,7 +32,8 @@ export const createAccount = (body: AccountInput) => create<Account>("/v1/accoun
 export const updateAccount = (id: number, body: AccountInput) => update<Account>(`/v1/accounts/${id}`, body);
 export const listRoles = () => read<RoleConfig[]>("/v1/roles");
 export const listPermissions = () => read<Permission[]>("/v1/roles/permissions");
-export const saveRole = (role: Role, permissions: string[]) => update<RoleConfig>(`/v1/roles/${role}/permissions`, { permissions });
+export const createRole = (body: RoleInput) => create<RoleConfig>("/v1/roles", body);
+export const updateRole = ({ code, name, permissions }: RoleInput) => update<RoleConfig>(`/v1/roles/${encodeURIComponent(code)}`, { name, permissions });
 export const listAssignments = () => read<TeachingAssignment[]>("/v1/teaching");
 export const listTeachers = () => read<Teacher[]>("/v1/teaching/teachers");
 export const addAssignment = (body: Pick<TeachingAssignment, "teacherUserId" | "classTermId" | "semesterSubjectId">) => create<TeachingAssignment>("/v1/teaching", body);

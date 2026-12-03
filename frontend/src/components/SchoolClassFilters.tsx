@@ -13,7 +13,7 @@ interface Properties {
 export default function SchoolClassFilters({ prefix, catalog, onYear, onSemester, children }: Properties) {
   return (
     <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} lg={8}>
         <label htmlFor={`${prefix}-year`}>Năm học</label>
         <Select<number>
           id={`${prefix}-year`}
@@ -25,7 +25,7 @@ export default function SchoolClassFilters({ prefix, catalog, onYear, onSemester
           onChange={onYear}
         />
       </Col>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} lg={8}>
         <label htmlFor={`${prefix}-semester`}>Học kỳ</label>
         <Select<number>
           id={`${prefix}-semester`}

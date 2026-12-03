@@ -1,4 +1,4 @@
-export type Role = "ADMIN" | "ACADEMIC_STAFF" | "TEACHER" | "STUDENT";
+export type Role = string;
 
 export interface Actor {
   id: number;
@@ -9,15 +9,28 @@ export interface Actor {
   permissions: string[];
 }
 
-export const roleLabel: Record<Role, string> = {
+export const roleLabel: Partial<Record<Role, string>> = {
   ADMIN: "Quản trị",
   ACADEMIC_STAFF: "Giáo vụ",
   TEACHER: "Giáo viên",
   STUDENT: "Học sinh",
+  SCHOOL_LEADERSHIP: "Ban giám hiệu",
 };
 
-export const access = {
+export const adminAccess = {
+  "/admin/accounts": "USER_MANAGE",
+  "/admin/roles": "ROLE_MANAGE",
+  "/admin/import-data": "USER_MANAGE",
+  "/admin/config/student-rules": "CONFIG_VIEW",
+  "/admin/config/class-rules": "CONFIG_VIEW",
+  "/admin/config/subject-rules": "CONFIG_VIEW",
+  "/admin/config/score-types": "CONFIG_VIEW",
+  "/admin/config/pass-score": "CONFIG_VIEW",
+} as const;
+
+const access = {
   "/students/add": "STUDENT_WRITE",
+  "/students/import": "STUDENT_WRITE",
   "/students": "STUDENT_VIEW",
   "/students/search": "STUDENT_VIEW",
   "/students/edit": "STUDENT_WRITE",
@@ -30,17 +43,16 @@ export const access = {
   "/summary/subject": "REPORT_VIEW",
   "/summary/term": "REPORT_VIEW",
   "/me": "SELF_VIEW",
-  "/accounts": "USER_MANAGE",
-  "/roles": "ROLE_MANAGE",
-  "/import-data": "USER_MANAGE",
   "/config/student-rules": "CONFIG_VIEW",
   "/config/class-rules": "CONFIG_VIEW",
   "/config/subject-rules": "CONFIG_VIEW",
   "/config/score-types": "CONFIG_VIEW",
   "/config/pass-score": "CONFIG_VIEW",
+  ...adminAccess,
 } as const;
 
 export type AppPath = keyof typeof access;
+export type AdminPath = keyof typeof adminAccess;
 
 export function can(actor: Actor | null, required: string | readonly string[]): boolean {
   if (!actor) return false;
@@ -49,9 +61,11 @@ export function can(actor: Actor | null, required: string | readonly string[]): 
 }
 
 export function firstPath(actor: Actor | null): AppPath | undefined {
+  if (actor?.role === "TEACHER" && canOpen(actor, "/transcript")) return "/transcript";
   return (Object.keys(access) as AppPath[]).find((path) => canOpen(actor, path));
 }
 
 export function canOpen(actor: Actor | null, path: AppPath): boolean {
-  return (path !== "/import-data" || actor?.role === "ADMIN") && can(actor, access[path]);
+  const isAdminPath = path in adminAccess;
+  return isAdminPath === (actor?.role === "ADMIN") && can(actor, access[path]);
 }

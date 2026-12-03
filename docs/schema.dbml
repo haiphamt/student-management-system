@@ -31,7 +31,8 @@ Table semester {
   subject_pass_score decimal(4,2) [not null, default: 5]
   term_pass_score decimal(4,2) [not null, default: 5]
   score_scale tinyint [not null, default: 1]
-  subject_formula varchar(24) [not null, default: 'WEIGHTED_PER_SCORE']
+  subject_formula varchar(24) [not null, default: 'WEIGHTED_PER_SCORE', note: 'Ứng dụng tính trung bình theo hệ số từng cột điểm. V6 chuẩn hóa dữ liệu về WEIGHTED_PER_SCORE.']
+  grade_entry_deadline datetime [note: 'Hạn nhập điểm theo giờ Việt Nam. Có thể để trống.']
   Indexes {
     (school_year_id, term) [unique]
   }
@@ -162,7 +163,7 @@ Table score_sheet {
     `applied_weight > 0` [name: 'ck_score_sheet_weight']
     `(locked_at IS NULL AND locked_by_user_id IS NULL) OR (locked_at IS NOT NULL AND locked_by_user_id IS NOT NULL)` [name: 'ck_score_sheet_lock']
   }
-  Note: 'Phần chung cho một cột kiểm tra của một lớp và môn trong kỳ. Lớp và môn áp dụng phải thuộc cùng học kỳ. Loại kiểm tra lấy từ danh mục dùng chung. Khi tạo cột, lưu tên và hệ số hiện hành tại đây để lần đổi danh mục sau không làm thay đổi kết quả cũ. Khi chốt, ghi người chốt và thời điểm. Sau khi chốt, mọi thay đổi điểm phải qua đơn được duyệt.'
+  Note: 'Phần chung cho một cột kiểm tra của một lớp và môn trong kỳ. Lớp và môn áp dụng phải thuộc cùng học kỳ. Khi tạo cột, lưu tên và hệ số hiện hành của loại kiểm tra. Nếu không đặt hạn nhập điểm, người có quyền có thể chốt từng cột và hệ thống lưu người chốt cùng thời điểm. Khi hết hạn, cột đã chốt hoặc kỳ đã đóng, thay đổi điểm phải qua đơn được duyệt.'
 }
 
 Table score_entry {
@@ -233,7 +234,7 @@ Table score_change_request {
   score_sheet_id int [not null]
   student_id int [not null]
   requested_by_user_id int [not null]
-  expected_revision int [not null]
+  expected_revision int [not null, note: 'Giá trị 0 biểu thị ô chưa nhập điểm.']
   proposed_score decimal(4,2) [not null]
   reason varchar(500) [not null]
   status varchar(12) [not null, default: 'PENDING']
@@ -243,22 +244,22 @@ Table score_change_request {
   review_note varchar(500)
   Checks {
     `proposed_score BETWEEN 0 AND 10` [name: 'ck_score_request_range']
-    `expected_revision > 0` [name: 'ck_score_request_revision']
+    `expected_revision >= 0` [name: 'ck_score_request_revision']
     `status IN ('PENDING', 'APPROVED', 'REJECTED')` [name: 'ck_score_request_status']
     `reviewed_by_user_id IS NULL OR reviewed_by_user_id <> requested_by_user_id` [name: 'ck_score_request_review_actor']
     `(status = 'PENDING' AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL) OR (status IN ('APPROVED', 'REJECTED') AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)` [name: 'ck_score_request_review_state']
   }
-  Note: 'Đơn sửa một điểm đã chốt. Giáo viên gửi trong phạm vi phân công. Khi duyệt, khóa dòng điểm và so phiên bản để phát hiện điểm đã đổi. Cập nhật điểm, đơn và lịch sử trong cùng giao dịch.'
+  Note: 'Đơn sửa hoặc bổ sung điểm sau khi hết hạn, cột đã chốt hoặc kỳ đã đóng. Giáo viên gửi trong phạm vi phân công. Khi duyệt, hệ thống kiểm tra phiên bản, cập nhật hoặc tạo dòng điểm, rồi lưu kết quả duyệt và lịch sử trong cùng giao dịch.'
 }
 
 Table score_change_history {
   id int [pk, increment]
   request_id int [not null, unique]
-  old_score decimal(4,2) [not null]
+  old_score decimal(4,2) [note: 'Để trống khi đơn duyệt bổ sung điểm vào ô chưa nhập.']
   new_score decimal(4,2) [not null]
   applied_at datetime(6) [not null]
   Checks {
-    `old_score BETWEEN 0 AND 10 AND new_score BETWEEN 0 AND 10 AND old_score <> new_score` [name: 'ck_score_history_values']
+    `new_score BETWEEN 0 AND 10 AND (old_score IS NULL OR (old_score BETWEEN 0 AND 10 AND old_score <> new_score))` [name: 'ck_score_history_values']
   }
   Note: 'Một dòng bất biến cho một đơn đã duyệt. Lý do, người gửi, người duyệt và thời điểm duyệt lấy từ đơn đã xử lý. Không xóa bản ghi đã duyệt hoặc lịch sử.'
 }
@@ -305,7 +306,8 @@ Ref: teaching_assignment.teacher_user_id > app_user.id [delete: restrict]
 Ref: teaching_assignment.class_term_id > class_term.id [delete: restrict]
 Ref: teaching_assignment.semester_subject_id > semester_subject.id [delete: restrict]
 Ref: score_sheet.locked_by_user_id > app_user.id [delete: restrict]
-Ref: score_change_request.(score_sheet_id, student_id) > score_entry.(score_sheet_id, student_id) [delete: restrict]
+Ref fk_score_request_sheet: score_change_request.score_sheet_id > score_sheet.id [delete: restrict]
+Ref fk_score_request_student: score_change_request.student_id > student.id [delete: restrict]
 Ref: score_change_request.requested_by_user_id > app_user.id [delete: restrict]
 Ref: score_change_request.reviewed_by_user_id > app_user.id [delete: restrict]
 Ref: score_change_request.id - score_change_history.request_id [delete: restrict]

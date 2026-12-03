@@ -46,9 +46,9 @@ export default function TeachingPage() {
       { title: "Trạng thái", render: (_, row) => <Tag color={row.active ? "green" : "default"}>{row.active ? "Có hiệu lực" : "Đã dừng"}</Tag> },
       ...(write ? [{ title: "Hành động", render: (_: unknown, row: TeachingAssignment) => <Button type="link" disabled={saving} onClick={() => void save(() => updateAssignment(row.id, !row.active))}>{row.active ? "Dừng" : "Kích hoạt"}</Button> }] : []),
     ]} />
-    <Modal title="Thêm phân công giảng dạy" open={open} onCancel={() => setOpen(false)} okText="Lưu" cancelText="Hủy" confirmLoading={saving} onOk={() => form.submit()}>
+    <Modal className="sms-form-dialog" title="Thêm phân công giảng dạy" open={open} onCancel={() => setOpen(false)} okText="Lưu" cancelText="Hủy" confirmLoading={saving} onOk={() => form.submit()}>
       {(catalog.error || teachers.error) && <Alert type="error" title={catalog.error || teachers.error} showIcon />}
-      <Form<AssignmentForm> form={form} layout="vertical" onFinish={({ teacherUserId, classTermId, semesterSubjectId }) => void save(() => addAssignment({ teacherUserId, classTermId, semesterSubjectId }), true)}>
+      <Form<AssignmentForm> form={form} layout="vertical" size="large" onFinish={({ teacherUserId, classTermId, semesterSubjectId }) => void save(() => addAssignment({ teacherUserId, classTermId, semesterSubjectId }), true)}>
         <Form.Item name="teacherUserId" label="Giáo viên" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" loading={teachers.loading} options={teachers.value?.map((t) => ({ value: t.id, label: `${t.displayName} · ${t.username}` }))} /></Form.Item>
         <Form.Item name="semesterId" label="Học kỳ" rules={[{ required: true }]}><Select loading={catalog.loading} options={catalog.value?.semesters.map((s) => ({ value: s.id, label: semesterLabel(s) }))} onChange={() => form.setFieldsValue({ classTermId: undefined, semesterSubjectId: undefined })} /></Form.Item>
         <Form.Item name="classTermId" label="Lớp" rules={[{ required: true }]}><Select disabled={term == null} options={catalog.value?.classes.filter((c) => c.semesterId === term).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>

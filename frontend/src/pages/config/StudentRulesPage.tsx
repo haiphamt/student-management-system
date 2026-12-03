@@ -1,5 +1,5 @@
 import { Button, Card, Col, Input, InputNumber, Row, message } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   getMaxAge,
   getMinAge,
@@ -7,6 +7,8 @@ import {
   updateMinAge,
 } from "../../api/config";
 import { problem as extractError } from "../../api/requests";
+import { can } from "../../auth/access";
+import { useSession } from "../../auth/context";
 
 function AgeCard({
   title,
@@ -15,8 +17,9 @@ function AgeCard({
 }: {
   title: string;
   loadFn: () => Promise<number>;
-  saveFn: (v: number) => Promise<number>;
+  saveFn?: (v: number) => Promise<number>;
 }) {
+  const fieldId = useId();
   const [current, setCurrent] = useState<number | null>(null);
   const [value, setValue] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,7 +31,7 @@ function AgeCard({
   }, []);
 
   const save = async () => {
-    if (value == null) return;
+    if (!saveFn || value == null) return;
     setLoading(true);
     try {
       const updated = await saveFn(value);
@@ -45,34 +48,41 @@ function AgeCard({
   return (
     <Card>
       {contextHolder}
-      <div style={{ marginBottom: 6 }}>{title} hiện tại:</div>
-      <Input disabled value={current != null ? String(current) : ""} style={{ marginBottom: 16 }} />
-      <div style={{ marginBottom: 6 }}>Chỉnh sửa {title.toLowerCase()}:</div>
-      <InputNumber
-        style={{ width: "100%", marginBottom: 16 }}
-        min={0}
-        value={value ?? undefined}
-        onChange={(v) => setValue(v as number)}
-      />
-      <Button type="primary" block loading={loading} onClick={save}>
-        Lưu {title.toLowerCase()}
-      </Button>
+      <label htmlFor={fieldId}>{title} hiện tại</label>
+      <Input id={fieldId} disabled value={current != null ? String(current) : ""} />
+      {saveFn && (
+        <div style={{ marginTop: 16 }}>
+          <label htmlFor={`${fieldId}-new`}>Chỉnh sửa {title.toLowerCase()}</label>
+          <InputNumber
+            id={`${fieldId}-new`}
+            style={{ width: "100%", marginBottom: 16 }}
+            min={0}
+            value={value}
+            onChange={setValue}
+          />
+          <Button type="primary" block loading={loading} onClick={save}>
+            Lưu {title.toLowerCase()}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
 
 export default function StudentRulesPage() {
+  const { actor } = useSession();
+  const writable = can(actor, "CONFIG_WRITE");
   return (
     <div>
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
-        Thay đổi quy định về học sinh
+        Quy định về học sinh
       </h2>
-      <Row gutter={24} style={{ maxWidth: 820, margin: "0 auto" }}>
-        <Col span={12}>
-          <AgeCard title="Số tuổi tối thiểu" loadFn={getMinAge} saveFn={updateMinAge} />
+      <Row gutter={[24, 12]} style={{ maxWidth: 820, margin: "0 auto" }}>
+        <Col xs={24} sm={12}>
+          <AgeCard title="Số tuổi tối thiểu" loadFn={getMinAge} saveFn={writable ? updateMinAge : undefined} />
         </Col>
-        <Col span={12}>
-          <AgeCard title="Số tuổi tối đa" loadFn={getMaxAge} saveFn={updateMaxAge} />
+        <Col xs={24} sm={12}>
+          <AgeCard title="Số tuổi tối đa" loadFn={getMaxAge} saveFn={writable ? updateMaxAge : undefined} />
         </Col>
       </Row>
     </div>

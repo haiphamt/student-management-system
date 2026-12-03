@@ -1,11 +1,11 @@
-import { Alert, Button, Card, Col, DatePicker, Form, Input, Popconfirm, Row, Select, Space, message } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Form, Input, Popconfirm, Row, Select, message } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import dayjs from "dayjs";
 import { useSearchParams } from "react-router-dom";
 import { deleteStudent, getStudentById, getStudents, updateStudent } from "../../api/students";
 import { problem as extractError } from "../../api/requests";
 import { useRemote } from "../../components/useRemote";
-import type { Gender, Status } from "../../types";
+import { displayStudentCode, type Gender, type Status } from "../../types";
 
 interface FormValues {
   name: string;
@@ -88,13 +88,14 @@ export default function EditStudentPage() {
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
         Sửa thông tin học sinh
       </h2>
-      <Card style={{ maxWidth: 820, margin: "0 auto" }}>
+      <Card className="sms-student-form-card">
         {(students.error || selected.error) && <Alert showIcon type="error" title={students.error || selected.error} />}
-        <Form form={form} layout="vertical" size="small" onFinish={onFinish} requiredMark>
-          <Form.Item label="MSHS">
+        <Form form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} requiredMark>
+          <Form.Item label="Mã học sinh" htmlFor="edit-student-picker">
             <Select
+              id="edit-student-picker"
               showSearch
-              placeholder="Hãy chọn hoặc nhập tên học sinh"
+              placeholder="Tìm theo mã hoặc tên học sinh"
               filterOption={false}
               loading={students.loading || selected.loading}
               disabled={loading}
@@ -103,7 +104,7 @@ export default function EditStudentPage() {
               onChange={(studentId) => setQuery({ studentId: String(studentId) })}
               options={choices.map((s) => ({
                 value: s.id,
-                label: `${s.id} - ${s.name}`,
+                label: `${displayStudentCode(s)} - ${s.name}`,
               }))}
             />
           </Form.Item>
@@ -113,12 +114,12 @@ export default function EditStudentPage() {
           </Form.Item>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Ngày sinh" name="dob" rules={[{ required: true, message: "Vui lòng chọn ngày sinh" }]}>
                 <DatePicker style={{ width: "100%" }} format="DD/MM/YYYY" placeholder="dd/mm/yyyy" disabled={!editable} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item label="Giới tính" name="gender" rules={[{ required: true, message: "Vui lòng chọn giới tính" }]}>
                 <Select
                   placeholder="Chọn giới tính"
@@ -132,8 +133,8 @@ export default function EditStudentPage() {
             </Col>
           </Row>
 
-          <Form.Item label="Ngày tiếp nhận" name="admittedOn" rules={[{ required: true }]}>
-            <DatePicker format="DD/MM/YYYY" disabled={!editable} disabledDate={(date) => date.isAfter(dayjs(), "day")} />
+          <Form.Item className="sms-student-form-short" label="Ngày tiếp nhận" name="admittedOn" rules={[{ required: true }]}>
+            <DatePicker format="DD/MM/YYYY" placeholder="dd/mm/yyyy" disabled={!editable} disabledDate={(date) => date.isAfter(dayjs(), "day")} />
           </Form.Item>
 
           <Form.Item label="Email" name="email" rules={[{ required: true, message: "Vui lòng nhập email" }, { type: "email", message: "Email không hợp lệ" }]}>
@@ -144,7 +145,7 @@ export default function EditStudentPage() {
             <Input placeholder="Nhập địa chỉ" disabled={!editable} />
           </Form.Item>
 
-          <Form.Item label="Trạng thái" name="status" rules={[{ required: true, message: "Vui lòng chọn trạng thái" }]}>
+          <Form.Item className="sms-student-form-short" label="Trạng thái" name="status" rules={[{ required: true, message: "Vui lòng chọn trạng thái" }]}>
             <Select
               placeholder="Chọn trạng thái"
               disabled={!editable}
@@ -155,13 +156,13 @@ export default function EditStudentPage() {
             />
           </Form.Item>
 
-          <Form.Item style={{ marginBottom: 0, textAlign: "center" }}>
-            <Space>
-              <Button type="primary" htmlType="submit" loading={loading} disabled={!editable}>Lưu</Button>
+          <Form.Item className="sms-student-form-actions">
+            <div>
               <Popconfirm title="Xóa hồ sơ đã chọn?" description="Chỉ có thể xóa khi học sinh chưa phân lớp và chưa có điểm." onConfirm={removeStudent} disabled={!editable}>
                 <Button danger disabled={!editable}>Xóa hồ sơ</Button>
               </Popconfirm>
-            </Space>
+              <Button type="primary" htmlType="submit" loading={loading} disabled={!editable}>Lưu</Button>
+            </div>
           </Form.Item>
         </Form>
       </Card>

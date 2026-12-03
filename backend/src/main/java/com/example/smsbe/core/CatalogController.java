@@ -2,6 +2,7 @@ package com.example.smsbe.core;
 
 import com.example.smsbe.access.Access;
 import com.example.smsbe.response.ResponseWrapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -18,7 +19,8 @@ import static com.example.smsbe.core.Api.*;
 public class CatalogController {
     record Grade(int id,int grade) {}
     record Subject(String id,String subject,BigDecimal efficient) {}
-    record ScoreType(int id,String type,BigDecimal weight) {}
+    record ScoreType(int id,String type,BigDecimal weight,boolean referenced) {}
+    record ScoreTypeInput(String type,BigDecimal weight) {}
 
     private static final Map<String,String> PARAMS=Map.of("minage","minAge","maxage","maxAge","minscorepass","minScorePass","maxtotal","maxTotal");
     private static final Set<Integer> GRADES=Set.of(10,11,12);
@@ -114,21 +116,39 @@ public class CatalogController {
         access.require("CONFIG_VIEW");return data(listTypes());
     }
 
-    @PostMapping("/scoreType") ResponseWrapper<List<ScoreType>> createScoreType(@RequestBody ScoreType body) {
-        access.require("CONFIG_WRITE");db.update("INSERT INTO score_type(name,weight) VALUES(?,?)",required(body.type(),100,"Loại kiểm tra"),weight(body.weight()));
+    @PostMapping("/scoreType") ResponseWrapper<List<ScoreType>> createScoreType(@RequestBody ScoreTypeInput body) {
+        access.require("CONFIG_WRITE");
+        var name = required(body.type(), 100, "Loại kiểm tra");
+        var coefficient = weight(body.weight());
+        int restored = db.update("UPDATE score_type SET name=?,weight=?,is_active=TRUE WHERE name=? AND is_active=FALSE",
+                name, coefficient, name);
+        if (restored == 0) {
+            db.update("INSERT INTO score_type(name,weight) VALUES(?,?)", name, coefficient);
+        }
         return data(listTypes());
     }
 
-    @PutMapping("/scoreType/{id}") ResponseWrapper<List<ScoreType>> updateScoreType(@PathVariable int id,@RequestBody ScoreType body) {
+    @PutMapping("/scoreType/{id}") ResponseWrapper<List<ScoreType>> updateScoreType(@PathVariable int id,@RequestBody ScoreTypeInput body) {
         access.require("CONFIG_WRITE");db.update("UPDATE score_type SET name=?,weight=? WHERE id=?",required(body.type(),100,"Loại kiểm tra"),weight(body.weight()),id);
         return data(listTypes());
     }
 
-    @DeleteMapping("/scoreType/{id}") ResponseWrapper<List<ScoreType>> removeScoreType(@PathVariable int id) {
-        access.require("CONFIG_WRITE");db.update("UPDATE score_type SET is_active=FALSE WHERE id=?",id);return data(listTypes());
+    @DeleteMapping("/scoreType/{id}")
+    @Transactional
+    ResponseWrapper<List<ScoreType>> removeScoreType(@PathVariable int id) {
+        access.require("CONFIG_WRITE");
+        try {
+            db.update("DELETE FROM score_type WHERE id=? AND is_active=TRUE",id);
+        } catch (DataIntegrityViolationException error) {
+            throw conflict("Loại kiểm tra đã được dùng trong bảng điểm nên không thể xóa.");
+        }
+        return data(listTypes());
     }
 
     private List<ScoreType> listTypes() {
-        return db.query("SELECT id,name,weight FROM score_type WHERE is_active=TRUE ORDER BY id",(r,n)->new ScoreType(r.getInt(1),r.getString(2),r.getBigDecimal(3)));
+        return db.query("""
+                SELECT t.id,t.name,t.weight,EXISTS (SELECT 1 FROM score_sheet s WHERE s.score_type_id=t.id) AS in_use
+                FROM score_type t WHERE t.is_active=TRUE ORDER BY t.id
+                """,(r,n)->new ScoreType(r.getInt(1),r.getString(2),r.getBigDecimal(3),r.getBoolean("in_use")));
     }
 }

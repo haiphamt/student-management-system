@@ -2,6 +2,7 @@ package com.example.smsbe.workflow;
 
 import com.example.smsbe.access.Access;
 import com.example.smsbe.access.Access.Actor;
+import com.example.smsbe.core.StudentCode;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -13,8 +14,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,10 +29,25 @@ public class AcademicWorkflow {
     public record NewColumn(int classTermId, int semesterSubjectId, int scoreTypeId, int columnNo, LocalDate assessedOn) { }
     public record ScoreEdit(int studentId, BigDecimal score) { }
     public record ScoreEdits(List<ScoreEdit> entries) { }
+    record DraftIssue(int studentId, String message) { }
+
+    static final class DraftValidationException extends RuntimeException {
+        private final List<DraftIssue> issues;
+
+        DraftValidationException(List<DraftIssue> issues) {
+            super("Có điểm nháp không hợp lệ. Hãy kiểm tra các ô được báo lỗi.");
+            this.issues = List.copyOf(issues);
+        }
+
+        List<DraftIssue> issues() {
+            return issues;
+        }
+    }
+
     public record NewRequest(int scoreSheetId, int studentId, BigDecimal proposedScore, String reason) { }
     public record Decision(Boolean approve, String reviewNote) { }
     record Semester(int id, LocalDate starts, LocalDate ends, String status, int scale,
-                    BigDecimal passSubject, BigDecimal passTerm, String formula) { }
+                    BigDecimal passSubject, BigDecimal passTerm, String formula, LocalDateTime gradeEntryDeadline) { }
     record Column(int id, int classId, int subjectId, int semesterId, LocalDate assessedOn, LocalDateTime lockedAt) { }
     record Point(BigDecimal score, int revision) { }
     record PendingRequest(int sheet, int student, int author, int expectedRevision, BigDecimal proposedScore, String status) { }
@@ -39,6 +57,8 @@ public class AcademicWorkflow {
             JOIN semester_subject ms ON ms.id=ss.semester_subject_id
             """;
     private static final String STATS_PERMISSIONS = "REPORT_VIEW";
+    private static final String INVALID_SCORE = "Điểm nằm trong khoảng từ 0 đến 10 và có tối đa 2 chữ số thập phân.";
+    private static final ZoneId SCHOOL_TIME = ZoneId.of("Asia/Ho_Chi_Minh");
     private final JdbcTemplate db;
     private final Access access;
 
@@ -100,10 +120,36 @@ public class AcademicWorkflow {
             int sheet = ((Number) row.remove("sheetId")).intValue();
             details.computeIfAbsent(sheet, k -> new ArrayList<>()).add(row);
         }
-        for (var c : columns) c.put("entries", details.getOrDefault(((Number)c.get("id")).intValue(), List.of()));
-        var averages=AcademicReports.subjectScores(db,classId,subjectId,semester(semesterId,false));
-        for (var student:students) student.put("subjectAverage",averages.get(((Number)student.get("id")).intValue()));
-        return Map.of("students", students, "columns", columns);
+        var eligible = new LinkedHashMap<Integer, List<Integer>>();
+        db.query("""
+                SELECT DISTINCT ss.id,cd.student_id FROM score_sheet ss JOIN class_detail cd ON cd.class_term_id=ss.class_term_id
+                WHERE ss.class_term_id=? AND ss.semester_subject_id=?
+                    AND cd.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
+                    AND (cd.valid_to IS NULL OR cd.valid_to>ss.assessed_on)
+                """, row -> {
+            eligible.computeIfAbsent(row.getInt(1), ignored -> new ArrayList<>()).add(row.getInt(2));
+        }, classId, subjectId);
+        for (var c : columns) {
+            int id = ((Number)c.get("id")).intValue();
+            c.put("entries", details.getOrDefault(id, List.of()));
+            c.put("eligibleStudentIds", eligible.getOrDefault(id, List.of()));
+        }
+        Semester semester = semester(semesterId, false);
+        var averages=AcademicReports.subjectScores(db,classId,subjectId,semester);
+        for (var student:students) {
+            int id=((Number)student.get("id")).intValue();
+            student.put("studentCode",StudentCode.display(id));
+            student.put("subjectAverage",averages.get(id));
+        }
+        LocalDateTime now = LocalDateTime.now(SCHOOL_TIME);
+        LocalDateTime cutoff = semester.gradeEntryDeadline();
+        boolean reached = cutoff != null && !now.isBefore(cutoff);
+        boolean closed = "CLOSED".equals(semester.status()) || reached;
+        long remaining = cutoff == null ? 0 : Duration.between(now, cutoff).toMillis();
+        return record("students", students, "columns", columns, "gradeEntryDeadline", semester.gradeEntryDeadline(),
+                "deadlineReached", reached, "entryClosed", closed,
+                "entryOpen", "OPEN".equals(semester.status()) && !closed,
+                "gradeDeadlineRemainingMs", Math.max(remaining, 0));
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -112,7 +158,7 @@ public class AcademicWorkflow {
         int semesterId = scope(input.classTermId(), input.semesterSubjectId());
         access.requireTeaching(actor, input.classTermId(), input.semesterSubjectId());
         Semester semester = semester(semesterId, true);
-        open(semester);
+        openForGrades(semester);
         if (input.columnNo()<=0 || input.assessedOn()==null || input.assessedOn().isBefore(semester.starts())
                 || input.assessedOn().isAfter(semester.ends())) throw bad("Chọn số cột và ngày kiểm tra trong học kỳ.");
         var type = one("SELECT name,weight FROM score_type WHERE id=? AND is_active=TRUE", (rs,i) ->
@@ -134,26 +180,36 @@ public class AcademicWorkflow {
         Actor actor = access.require("GRADE_WRITE");
         Column column = column(sheet);
         access.requireTeaching(actor, column.classId(), column.subjectId());
-        open(semester(column.semesterId(), true));
+        openForGrades(semester(column.semesterId(), true));
         column = column(sheet, true);
         if (column.lockedAt()!=null) throw conflict("Cột điểm đã chốt. Hãy gửi đơn sửa điểm.");
         if (changes.entries()==null || changes.entries().size()>200) throw bad("Danh sách điểm không hợp lệ.");
         var roster = new HashSet<>(eligible(column));
         var seen = new HashSet<Integer>();
+        var issues = new LinkedHashMap<Integer, DraftIssue>();
         for (var item : changes.entries()) {
-            if (item==null || !seen.add(item.studentId()) || !roster.contains(item.studentId())) {
-                throw bad("Mỗi học sinh chỉ xuất hiện một lần và phải thuộc lớp vào ngày kiểm tra.");
+            if (item == null) throw bad("Mỗi học sinh chỉ xuất hiện một lần và phải thuộc lớp vào ngày kiểm tra.");
+            int studentId = item.studentId();
+            if (!seen.add(studentId)) {
+                issues.put(studentId, new DraftIssue(studentId, "Học sinh xuất hiện nhiều lần trong cùng cột điểm."));
+            } else if (!roster.contains(studentId)) {
+                issues.put(studentId, new DraftIssue(studentId, "Học sinh phải thuộc lớp vào ngày kiểm tra."));
+            } else if (item.score() != null && !validScore(item.score())) {
+                issues.put(studentId, new DraftIssue(studentId, INVALID_SCORE));
             }
+        }
+        if (!issues.isEmpty()) throw new DraftValidationException(new ArrayList<>(issues.values()));
+
+        for (var item : changes.entries()) {
             if (item.score()==null) {
                 db.update("DELETE FROM score_entry WHERE score_sheet_id=? AND student_id=?", sheet,item.studentId());
             } else {
-                BigDecimal value = checkedScore(item.score());
                 db.update("""
                         INSERT INTO score_entry(score_sheet_id,student_id,score) VALUES(?,?,?) AS incoming
                         ON DUPLICATE KEY UPDATE
                             revision=score_entry.revision+IF(score_entry.score<>incoming.score,1,0),
                             score=incoming.score
-                        """, sheet,item.studentId(),value);
+                        """, sheet,item.studentId(),item.score());
             }
         }
     }
@@ -163,7 +219,9 @@ public class AcademicWorkflow {
         Actor actor = access.require("GRADE_LOCK");
         Column before = column(sheet);
         access.requireTeaching(actor, before.classId(), before.subjectId());
-        open(semester(before.semesterId(), true));
+        Semester semester = semester(before.semesterId(), true);
+        openForGrades(semester);
+        if (semester.gradeEntryDeadline() != null) throw conflict("Các cột điểm sẽ tự chốt khi đến hạn nhập điểm.");
         Column column = column(sheet, true);
         if (column.lockedAt()!=null) return;
         List<Integer> students = eligible(column);
@@ -179,13 +237,14 @@ public class AcademicWorkflow {
         Actor actor = access.require("GRADE_REQUEST");
         Column before = column(input.scoreSheetId());
         access.requireTeaching(actor,before.classId(),before.subjectId());
-        semester(before.semesterId(),true);
+        Semester semester = semester(before.semesterId(), true);
         Column column = column(input.scoreSheetId(),true);
-        if (column.lockedAt()==null) throw conflict("Chỉ gửi đơn cho điểm đã chốt.");
+        if (!finalGrade(column, semester)) throw conflict("Chỉ gửi đơn cho điểm đã chốt hoặc đã hết hạn nhập.");
+        if (!eligible(column).contains(input.studentId())) throw bad("Học sinh phải thuộc lớp vào ngày kiểm tra.");
         BigDecimal target = checkedScore(input.proposedScore());
         String reason = checkedText(input.reason(), true);
         Point old = point(input.scoreSheetId(),input.studentId());
-        if (target.compareTo(old.score())==0) throw bad("Điểm đề nghị phải khác điểm hiện tại.");
+        if (old.score() != null && target.compareTo(old.score())==0) throw bad("Điểm đề nghị phải khác điểm hiện tại.");
         if (db.queryForObject("""
                 SELECT COUNT(*) FROM score_change_request WHERE score_sheet_id=? AND student_id=? AND status='PENDING'
                 """, Integer.class,input.scoreSheetId(),input.studentId())>0) throw conflict("Điểm này đã có đơn đang chờ duyệt.");
@@ -201,12 +260,12 @@ public class AcademicWorkflow {
         String query = """
                 SELECT cr.id,cr.score_sheet_id scoreSheetId,cr.student_id studentId,st.name studentName,
                     ms.subject_name subjectName,ct.name className,author.display_name requestedBy,reviewer.display_name reviewedBy,
-                    COALESCE(h.old_score,e.score) currentScore,cr.proposed_score proposedScore,cr.status,cr.reason,
+                    CASE WHEN h.request_id IS NOT NULL THEN h.old_score ELSE e.score END currentScore,cr.proposed_score proposedScore,cr.status,cr.reason,
                     cr.review_note reviewNote,cr.requested_at requestedAt,cr.reviewed_at reviewedAt
                 FROM score_change_request cr JOIN score_sheet ss ON ss.id=cr.score_sheet_id
                 JOIN class_term ct ON ct.id=ss.class_term_id JOIN semester_subject ms ON ms.id=ss.semester_subject_id
                 JOIN student st ON st.id=cr.student_id JOIN app_user author ON author.id=cr.requested_by_user_id
-                JOIN score_entry e ON e.score_sheet_id=cr.score_sheet_id AND e.student_id=cr.student_id
+                LEFT JOIN score_entry e ON e.score_sheet_id=cr.score_sheet_id AND e.student_id=cr.student_id
                 LEFT JOIN app_user reviewer ON reviewer.id=cr.reviewed_by_user_id
                 LEFT JOIN score_change_history h ON h.request_id=cr.id
                 """;
@@ -221,7 +280,7 @@ public class AcademicWorkflow {
         if (decision.approve()==null) throw bad("Hãy chọn duyệt hoặc từ chối đơn.");
         int sheet=one("SELECT score_sheet_id FROM score_change_request WHERE id=?",(rs,n)->rs.getInt(1),id);
         Column before = column(sheet);
-        semester(before.semesterId(),true);
+        Semester semester = semester(before.semesterId(), true);
         Column column = column(sheet,true);
         var pending=one("""
                 SELECT score_sheet_id,student_id,requested_by_user_id,expected_revision,proposed_score,status
@@ -232,11 +291,17 @@ public class AcademicWorkflow {
         LocalDateTime now=LocalDateTime.now();
         if (decision.approve()) {
             Point old=point(pending.sheet(),pending.student());
-            if (column.lockedAt()==null || pending.expectedRevision()!=old.revision()) {
+            if (!finalGrade(column, semester) || pending.expectedRevision()!=old.revision()
+                    || !eligible(column).contains(pending.student())) {
                 throw conflict("Điểm đã thay đổi từ lúc gửi đơn. Hãy từ chối đơn này và yêu cầu gửi lại.");
             }
-            db.update("UPDATE score_entry SET score=?,revision=revision+1 WHERE score_sheet_id=? AND student_id=?",
-                    pending.proposedScore(),pending.sheet(),pending.student());
+            if (old.revision() == 0) {
+                db.update("INSERT INTO score_entry(score_sheet_id,student_id,score) VALUES(?,?,?)",
+                        pending.sheet(),pending.student(),pending.proposedScore());
+            } else {
+                db.update("UPDATE score_entry SET score=?,revision=revision+1 WHERE score_sheet_id=? AND student_id=?",
+                        pending.proposedScore(),pending.sheet(),pending.student());
+            }
             db.update("INSERT INTO score_change_history(request_id,old_score,new_score,applied_at) VALUES(?,?,?,?)",
                     id,old.score(),pending.proposedScore(),now);
         }
@@ -271,7 +336,9 @@ public class AcademicWorkflow {
                 SELECT sy.year,s.term+1 term,ms.subject_name subjectName,ss.applied_type_name scoreType,
                     ss.column_no columnNo,e.score FROM score_entry e JOIN score_sheet ss ON ss.id=e.score_sheet_id
                 JOIN semester_subject ms ON ms.id=ss.semester_subject_id JOIN semester s ON s.id=ms.semester_id
-                JOIN school_year sy ON sy.id=s.school_year_id WHERE e.student_id=? AND ss.locked_at IS NOT NULL
+                JOIN school_year sy ON sy.id=s.school_year_id WHERE e.student_id=?
+                  AND (ss.locked_at IS NOT NULL OR s.status='CLOSED'
+                      OR s.grade_entry_deadline<=TIMESTAMPADD(HOUR,7,UTC_TIMESTAMP()))
                 ORDER BY sy.year DESC,s.term,ms.subject_name,ss.score_type_id,ss.column_no
                 """,actor.studentId()));
     }
@@ -285,10 +352,11 @@ public class AcademicWorkflow {
 
     Semester semester(int id, boolean lock) {
         return one("""
-                SELECT id,start_date,end_date,status,score_scale,subject_pass_score,term_pass_score,subject_formula
+                SELECT id,start_date,end_date,status,score_scale,subject_pass_score,term_pass_score,subject_formula,grade_entry_deadline
                 FROM semester WHERE id=?
                 """+(lock?" FOR UPDATE":""),(rs,n)->new Semester(rs.getInt(1),rs.getObject(2,LocalDate.class),
-                        rs.getObject(3,LocalDate.class),rs.getString(4),rs.getInt(5),rs.getBigDecimal(6),rs.getBigDecimal(7),rs.getString(8)),id);
+                        rs.getObject(3,LocalDate.class),rs.getString(4),rs.getInt(5),rs.getBigDecimal(6),rs.getBigDecimal(7),rs.getString(8),
+                        rs.getObject(9, LocalDateTime.class)),id);
     }
 
     private Column column(int sheet) { return column(sheet,false); }
@@ -300,8 +368,9 @@ public class AcademicWorkflow {
     }
 
     private Point point(int sheet,int student) {
-        return one("SELECT score,revision FROM score_entry WHERE score_sheet_id=? AND student_id=? FOR UPDATE",
-                (rs,n)->new Point(rs.getBigDecimal(1),rs.getInt(2)),sheet,student);
+        return db.query("SELECT score,revision FROM score_entry WHERE score_sheet_id=? AND student_id=? FOR UPDATE",
+                (rs,n)->new Point(rs.getBigDecimal(1),rs.getInt(2)),sheet,student)
+                .stream().findFirst().orElseGet(() -> new Point(null, 0));
     }
 
     private List<Integer> eligible(Column column) {
@@ -327,18 +396,33 @@ public class AcademicWorkflow {
     }
 
     private static boolean isReviewer(Actor actor) {
-        return actor.permissions().contains("GRADE_APPROVE") && (Access.ADMIN.equals(actor.role()) || "ACADEMIC_STAFF".equals(actor.role()));
+        return actor.permissions().contains("GRADE_APPROVE") && Access.isSchoolWide(actor);
     }
 
-    private static void open(Semester semester) {
+    private static void openForGrades(Semester semester) {
+        if (deadlineReached(semester)) throw conflict("Đã hết hạn nhập điểm. Hãy gửi đề nghị sửa điểm.");
         if (!"OPEN".equals(semester.status())) throw conflict("Học kỳ chưa mở hoặc đã đóng.");
     }
 
+    static boolean deadlineReached(Semester semester) {
+        return semester.gradeEntryDeadline() != null && !LocalDateTime.now(SCHOOL_TIME).isBefore(semester.gradeEntryDeadline());
+    }
+
+    static boolean entryClosed(Semester semester) {
+        return "CLOSED".equals(semester.status()) || deadlineReached(semester);
+    }
+
+    private static boolean finalGrade(Column column, Semester semester) {
+        return column.lockedAt() != null || entryClosed(semester);
+    }
+
     private static BigDecimal checkedScore(BigDecimal value) {
-        if (value==null || value.signum()<0 || value.compareTo(BigDecimal.TEN)>0 || value.stripTrailingZeros().scale()>2) {
-            throw bad("Điểm nằm trong khoảng từ 0 đến 10 và có tối đa 2 chữ số thập phân.");
-        }
+        if (value == null || !validScore(value)) throw bad(INVALID_SCORE);
         return value;
+    }
+
+    private static boolean validScore(BigDecimal value) {
+        return value.signum() >= 0 && value.compareTo(BigDecimal.TEN) <= 0 && value.stripTrailingZeros().scale() <= 2;
     }
 
     private static String checkedText(String value, boolean required) {

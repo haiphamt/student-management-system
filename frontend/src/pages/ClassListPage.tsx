@@ -13,7 +13,7 @@ import PageCard from "../components/PageCard";
 import SchoolClassFilters from "../components/SchoolClassFilters";
 import { useRemote } from "../components/useRemote";
 import { useSchoolClasses } from "../components/useSchoolClasses";
-import { GENDER_LABEL, type ClassDetail } from "../types";
+import { displayStudentCode, GENDER_LABEL, type ClassDetail } from "../types";
 
 type CopyTarget = { yearId: number; classId: number; term: number };
 type PreviewDialog = { kind: "excel"; result: RosterPreview; classId: number; term: number } | { kind: "copy"; result: RosterPreview; body: CopyRoster };
@@ -107,7 +107,7 @@ export default function ClassListPage() {
   }
 
   const columns: ColumnsType<ClassDetail> = [
-    { title: "MSHS", key: "studentCode", width: 110, render: (_, item) => item.student.sourceCode ?? item.student.id },
+    { title: "MSHS", key: "studentCode", width: 110, render: (_, item) => displayStudentCode(item.student) },
     { title: "Họ và tên", dataIndex: ["student", "name"] },
     { title: "Ngày sinh", render: (_, item) => item.student.dob ? dayjs(item.student.dob).format("DD/MM/YYYY") : "–" },
     { title: "Giới tính", render: (_, item) => GENDER_LABEL[item.student.gender] },
@@ -122,7 +122,7 @@ export default function ClassListPage() {
       <SchoolClassFilters prefix="roster" catalog={catalog}
         onYear={(id) => setQuery({ yearId: String(id) })}
         onSemester={(id) => setQuery({ yearId: String(year), semesterId: String(id) })}>
-        <Col xs={24} sm={8}>
+        <Col xs={24} sm={12} lg={8}>
           <label htmlFor="roster-class">Lớp</label>
           <Select<number> id="roster-class" value={classId} style={{ width: "100%" }} placeholder="Chọn lớp"
             disabled={semesterId == null} loading={catalog.classes.loading} options={classOptions}
@@ -131,7 +131,7 @@ export default function ClassListPage() {
       </SchoolClassFilters>
       {rosterError && <Alert type="error" showIcon title={rosterError} style={{ marginBottom: 12 }} />}
       {ready && <Space wrap style={{ marginBottom: 12 }}>
-        {write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${s.id} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
+        {write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
         {write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
         {write && <Button disabled={busy} onClick={() => { copyForm.resetFields(); setCopyOpen(true); }}>Sao chép lớp</Button>}
         <Button disabled={!roster.value} onClick={() => window.print()}>In danh sách</Button>
@@ -142,7 +142,7 @@ export default function ClassListPage() {
       <Table rowKey="id" size="small" columns={columns} dataSource={roster.value?.classDetail ?? []} loading={roster.loading} scroll={{ x: "max-content" }} pagination={false} />
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn năm học, học kỳ và lớp để xem danh sách" />}
     <Modal title="Nhập danh sách lớp từ Excel" open={importOpen} okText="Kiểm tra tệp" cancelText="Hủy" onCancel={() => setImportOpen(false)} onOk={() => void scanExcel()} okButtonProps={{ disabled: file == null }} confirmLoading={busy} destroyOnHidden>
-      <p>Dùng trang tính đầu tiên. Dòng tiêu đề có một cột <strong>MSHS</strong>, mỗi dòng dữ liệu ghi một mã học sinh. Hỗ trợ .xlsx và .xls, tối đa 500 dòng và 2 MB.</p>
+      <p>Dùng trang tính đầu tiên với cột <strong>MSHS</strong>. Mỗi dòng ghi mã của học sinh đã tiếp nhận, ví dụ <strong>HS000001</strong>. Hỗ trợ .xlsx và .xls, tối đa 500 dòng và 2 MB.</p>
       <label htmlFor="roster-file">Tệp Excel</label>
       <input id="roster-file" type="file" accept=".xlsx,.xls" style={{ display: "block", marginTop: 6, maxWidth: "100%" }} onChange={(event) => {
         const selected = event.target.files?.[0];
@@ -150,9 +150,9 @@ export default function ClassListPage() {
         setFile(selected);
       }} />
     </Modal>
-    <Modal title="Sao chép lớp sang học kỳ khác" open={copyOpen} okText="Xem trước" cancelText="Hủy" onCancel={() => setCopyOpen(false)} onOk={() => copyForm.submit()} confirmLoading={busy} forceRender>
+    <Modal className="sms-form-dialog" title="Sao chép lớp sang học kỳ khác" open={copyOpen} okText="Xem trước" cancelText="Hủy" onCancel={() => setCopyOpen(false)} onOk={() => copyForm.submit()} confirmLoading={busy} forceRender>
       {(targetSemesters.error || target.error) && <Alert type="error" showIcon title={targetSemesters.error || target.error} />}
-      <Form<CopyTarget> form={copyForm} layout="vertical" onFinish={scanCopy}>
+      <Form<CopyTarget> form={copyForm} layout="vertical" size="large" onFinish={scanCopy}>
         <Form.Item name="yearId" label="Năm học đích" rules={[{ required: true }]}><Select options={yearOptions} onChange={() => copyForm.setFieldsValue({ classId: undefined, term: undefined })} /></Form.Item>
         <Form.Item name="term" label="Học kỳ đích" rules={[{ required: true }]}>
           <Select disabled={targetYear == null} loading={targetSemesters.loading} onChange={() => copyForm.setFieldValue("classId", undefined)}
@@ -166,7 +166,9 @@ export default function ClassListPage() {
     <Modal title="Xem trước danh sách lớp" open={Boolean(preview)} width={740} okText="Xác nhận lưu" cancelText="Đóng" onCancel={() => setPreview(undefined)} onOk={() => void applyPreview()} confirmLoading={busy} okButtonProps={{ disabled: !preview?.result.valid || preview.result.studentIds.length === 0 }}>
       {preview?.result.valid === false && <Alert title="Cần sửa các dòng báo lỗi trước khi lưu" type="warning" showIcon style={{ marginBottom: 12 }} />}
       <Table rowKey="row" size="small" dataSource={preview?.result.rows ?? []} pagination={{ pageSize: 8 }} scroll={{ x: "max-content" }} columns={[
-        { title: "Dòng", dataIndex: "row" }, { title: "MSHS", dataIndex: "studentId" }, { title: "Họ và tên", dataIndex: "name" },
+        { title: "Dòng", dataIndex: "row" },
+        { title: "MSHS", key: "studentCode", render: (_, row) => row.studentId == null ? "–" : displayStudentCode({ id: row.studentId, studentCode: row.studentCode }) },
+        { title: "Họ và tên", dataIndex: "name" },
         { title: "Kết quả", render: (_, row) => row.error ?? "Hợp lệ" },
       ]} />
     </Modal>

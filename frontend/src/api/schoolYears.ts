@@ -75,7 +75,8 @@ export const getSemesterSubjects = (id: number) => read<SemesterSubject[]>(`/v1/
 export const addSemesterSubject = (id: number, body: { subjectId: string; weight?: number }) =>
   create<SemesterSubject>(`/v1/school-year/semesters/${id}/subjects`, body);
 export const removeSemesterSubject = (id: number, subjectId: number) => remove<void>(`/v1/school-year/semesters/${id}/subjects/${subjectId}`);
-export const saveSemester = (id: number, body: Omit<Semester, "id" | "schoolYearId" | "term">) =>
+export const saveSemester = (id: number, body: Omit<Semester, "id" | "schoolYearId" | "term" | "subjectFormula">
+  & { clearGradeEntryDeadline?: boolean }) =>
   update<Semester>(`/v1/school-year/semesters/${id}`, body);
 
 export async function removeClassFromYear(

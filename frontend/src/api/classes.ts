@@ -50,7 +50,7 @@ export async function cloneClassTerm(payload: CopyRoster): Promise<ClassTerm> {
 }
 
 export interface RosterPreview {
-  rows: { row: number; studentId: number | null; name: string | null; error: string | null }[];
+  rows: { row: number; studentId: number | null; studentCode?: string | null; name: string | null; error: string | null }[];
   studentIds: number[];
   valid: boolean;
 }

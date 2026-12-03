@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { getSchoolYears } from "../../api/schoolYears";
 import { searchStudentResults, type StudentResult } from "../../api/students";
 import { useRemote } from "../../components/useRemote";
+import { displayStudentCode } from "../../types";
 
 export default function SearchStudentPage() {
   const [year, setYear] = useState<number>();
@@ -21,7 +22,7 @@ export default function SearchStudentPage() {
 
   const columns: ColumnsType<StudentResult> = [
     { title: "STT", key: "index", width: 60, render: (_, __, i) => (page - 1) * size + i + 1 },
-    { title: "MSHS", key: "studentCode", width: 110, render: (_, student) => student.sourceCode ?? student.id },
+    { title: "MSHS", key: "studentCode", width: 110, render: (_, student) => displayStudentCode(student) },
     { title: "Họ và tên", dataIndex: "name" },
     { title: "Lớp", dataIndex: "className", render: (value: string | null) => value ?? "–" },
     { title: "TB học kỳ I", dataIndex: "semester1", align: "right", render: (value: number | null) => value ?? "–" },

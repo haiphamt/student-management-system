@@ -24,16 +24,19 @@ export default function ClassesPage() {
 
   const columns: ColumnsType<ClassInfo> = [
     { title: "Lớp", dataIndex: "name", key: "name" },
-    { title: "Khối", key: "grade", render: (_, room) => room.grade?.grade ?? "–" },
-    { title: "Sĩ số", dataIndex: "total", key: "total", align: "right" },
+    { title: "Khối", key: "grade", align: "center", width: "20%", render: (_, room) => room.grade?.grade ?? "–" },
+    { title: "Sĩ số", dataIndex: "total", key: "total", align: "center", width: "20%" },
   ];
   if (catalog.year && catalog.semester && can(actor, "ROSTER_VIEW")) {
     const query = { yearId: String(catalog.year.id), semesterId: String(catalog.semester.id) };
     columns.push({
-      title: "Danh sách học sinh",
+      title: "Thao tác",
       key: "roster",
-      render: (_, room) => <Link to={{ pathname: "/class-list", search: new URLSearchParams({ ...query, classTermId: String(room.id) }).toString() }}>
-        Xem lớp {room.name}
+      align: "center",
+      width: "36%",
+      render: (_, room) => <Link aria-label={"Xem học sinh lớp " + room.name}
+        to={{ pathname: "/class-list", search: new URLSearchParams({ ...query, classTermId: String(room.id) }).toString() }}>
+        Xem học sinh
       </Link>,
     });
   }
@@ -45,7 +48,7 @@ export default function ClassesPage() {
       onYear={(id) => { setYearId(id); setSemesterId(undefined); setGrade(undefined); }}
       onSemester={(id) => { setSemesterId(id); setGrade(undefined); }}
     >
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={12} lg={8}>
         <label htmlFor="classes-grade">Khối</label>
         <Select<number> id="classes-grade" style={{ width: "100%" }} allowClear placeholder="Tất cả khối" value={grade}
           disabled={!catalog.semester} loading={catalog.classes.loading} onChange={setGrade}
@@ -58,7 +61,7 @@ export default function ClassesPage() {
       {can(actor, "SCHOOL_WRITE") && <Link to="/school-years">Quản lý năm học</Link>}
     </Space>
     <Table<ClassInfo> rowKey="id" size="small" loading={loading} columns={columns} dataSource={selected}
-      scroll={{ x: "max-content" }} pagination={false}
+      tableLayout="fixed" pagination={false}
       locale={{ emptyText: catalog.semester ? "Không có lớp trong phạm vi đã chọn" : "Chưa có học kỳ để hiển thị" }} />
   </PageCard>;
 }

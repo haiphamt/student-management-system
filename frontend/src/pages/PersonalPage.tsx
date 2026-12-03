@@ -4,7 +4,7 @@ import { useState } from "react";
 import { getPersonalGrades, type PersonalGrade } from "../api/workflow";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
-import { GENDER_LABEL, STATUS_LABEL } from "../types";
+import { displayStudentCode, GENDER_LABEL, STATUS_LABEL } from "../types";
 
 export default function PersonalPage() {
   const profile = useRemote(getPersonalGrades, "Không tải được hồ sơ và điểm cá nhân");
@@ -16,7 +16,7 @@ export default function PersonalPage() {
     {profile.error && <Alert title={profile.error} type="error" showIcon />}
     {student && <>
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={[
-        { key: "id", label: "Mã học sinh", children: student.id },
+        { key: "id", label: "Mã học sinh", children: displayStudentCode(student) },
         { key: "name", label: "Họ và tên", children: student.name },
         { key: "dob", label: "Ngày sinh", children: dayjs(student.dob).format("DD/MM/YYYY") },
         { key: "gender", label: "Giới tính", children: GENDER_LABEL[student.gender] },

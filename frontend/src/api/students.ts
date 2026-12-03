@@ -16,9 +16,7 @@ export interface StudentPayload {
   admittedOn?: string;
 }
 
-export interface StudentResult {
-  id: number;
-  sourceCode?: string | null;
+export interface StudentResult extends Pick<Student, "id" | "sourceCode" | "studentCode"> {
   name: string;
   className: string | null;
   semester1: number | null;
@@ -34,6 +32,7 @@ export async function getStudents(params: {
   size?: number;
   keyword?: string;
   classTermId?: number;
+  semesterId?: number;
 }): Promise<PageWrapper<Student>> {
   const { data } = await client.get<ResponseWrapper<PageWrapper<Student>>>(
     "/v1/student",

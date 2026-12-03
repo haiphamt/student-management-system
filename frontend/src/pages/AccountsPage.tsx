@@ -1,10 +1,12 @@
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from "antd";
 import { useRef, useState } from "react";
-import { createAccount, listAccounts, updateAccount, type Account, type AccountInput } from "../api/administration";
+import { createAccount, listAccounts, listRoles, updateAccount, type Account, type AccountInput } from "../api/administration";
 import { problem } from "../api/requests";
 import { roleLabel } from "../auth/access";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
+import { displayStudentCode } from "../types";
+import StudentBatchAccountsPage from "./StudentBatchAccountsPage";
 
 const usernameDomain = "@qlhs.com";
 const usernamePattern = /^[a-z0-9]{1,91}@qlhs\.com$/;
@@ -31,6 +33,7 @@ function suggestUsername(displayName: string, accounts: Account[]) {
 
 export default function AccountsPage() {
   const [revision, setRevision] = useState(0);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [selected, setSelected] = useState<Account | null>();
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<AccountInput>();
@@ -38,21 +41,29 @@ export default function AccountsPage() {
   const role = Form.useWatch("role", form);
   const [messages, holder] = message.useMessage();
   const accounts = useRemote(listAccounts, "Không tải được danh sách tài khoản", revision);
+  const roles = useRemote(listRoles, "Không tải được danh sách vai trò");
 
   function open(account: Account | null) {
     usernameEdited.current = false;
     form.resetFields();
     setSelected(account);
-    form.setFieldsValue(account ?? { role: "TEACHER", active: true, studentId: null });
+    form.setFieldsValue(account
+      ? { ...account, studentCode: account.studentId == null ? undefined : displayStudentCode({ id: account.studentId, studentCode: account.studentCode }) }
+      : { role: "TEACHER", active: true, studentId: null });
   }
 
   async function submit(values: AccountInput) {
     const inputUsername = values.username.trim();
+    const studentCode = values.role === "STUDENT" ? values.studentCode?.trim() : undefined;
+    const originalCode = selected?.studentId == null ? undefined : displayStudentCode({ id: selected.studentId, studentCode: selected.studentCode });
+    const existingStudentId = studentCode && studentCode === originalCode ? selected?.studentId ?? null : null;
     const body = {
-      ...values,
       username: inputUsername === selected?.username ? inputUsername : inputUsername.toLowerCase(),
       displayName: values.displayName.trim(),
-      studentId: values.role === "STUDENT" ? values.studentId : null,
+      role: values.role,
+      active: values.active,
+      studentId: existingStudentId,
+      studentCode: existingStudentId == null ? studentCode : undefined,
       password: values.password || undefined,
     };
     setSaving(true);
@@ -69,19 +80,24 @@ export default function AccountsPage() {
     }
   }
 
+  if (batchOpen) return <StudentBatchAccountsPage onBack={() => setBatchOpen(false)} onIssued={() => setRevision((old) => old + 1)} />;
+
   return <PageCard title="Quản lý tài khoản">
     {holder}
-    {accounts.error && <Alert title={accounts.error} type="error" showIcon style={{ marginBottom: 12 }} />}
-    <Space style={{ marginBottom: 12 }}><Button type="primary" onClick={() => open(null)}>Thêm tài khoản</Button></Space>
+    {(accounts.error || roles.error) && <Alert title={accounts.error || roles.error} type="error" showIcon style={{ marginBottom: 12 }} />}
+    <Space wrap style={{ marginBottom: 12 }}>
+      <Button type="primary" disabled={!roles.value} onClick={() => open(null)}>Thêm tài khoản</Button>
+      <Button onClick={() => setBatchOpen(true)}>Cấp tài khoản học sinh hàng loạt</Button>
+    </Space>
     <Table<Account> rowKey="id" size="small" loading={accounts.loading} dataSource={accounts.value ?? []} scroll={{ x: "max-content" }} columns={[
       { title: "Tên đăng nhập", dataIndex: "username" }, { title: "Họ và tên", dataIndex: "displayName" },
-      { title: "Vai trò", render: (_, account) => roleLabel[account.role] },
-      { title: "Mã học sinh", render: (_, account) => account.studentId ?? "–" },
+      { title: "Vai trò", render: (_, account) => roles.value?.find(({ code }) => code === account.role)?.name ?? roleLabel[account.role] ?? account.role },
+      { title: "Mã học sinh", render: (_, account) => account.studentId == null ? "–" : displayStudentCode({ id: account.studentId, studentCode: account.studentCode }) },
       { title: "Trạng thái", render: (_, account) => <Tag color={account.active ? "green" : "default"}>{account.active ? "Đang hoạt động" : "Đã khóa"}</Tag> },
-      { title: "Hành động", render: (_, account) => <Button type="link" onClick={() => open(account)}>Chỉnh sửa</Button> },
+      { title: "Hành động", render: (_, account) => <Button type="link" disabled={!roles.value} onClick={() => open(account)}>Chỉnh sửa</Button> },
     ]} />
-    <Modal title={selected ? "Chỉnh sửa tài khoản" : "Thêm tài khoản"} open={selected !== undefined} okText="Lưu" cancelText="Hủy" onCancel={() => setSelected(undefined)} onOk={() => form.submit()} confirmLoading={saving}>
-      <Form<AccountInput> form={form} layout="vertical" onFinish={submit} onValuesChange={(fields: Partial<AccountInput>) => {
+    <Modal className="sms-form-dialog" title={selected ? "Chỉnh sửa tài khoản" : "Thêm tài khoản"} open={selected !== undefined} okText="Lưu" cancelText="Hủy" onCancel={() => setSelected(undefined)} onOk={() => form.submit()} confirmLoading={saving}>
+      <Form<AccountInput> form={form} layout="vertical" size="large" onFinish={submit} onValuesChange={(fields: Partial<AccountInput>) => {
         if (fields.username !== undefined) usernameEdited.current = Boolean(fields.username.trim());
         if (selected === null && fields.displayName !== undefined && !usernameEdited.current) {
           form.setFieldValue("username", suggestUsername(fields.displayName, accounts.value ?? []));
@@ -100,8 +116,10 @@ export default function AccountsPage() {
             }
           } },
         ]}><Input autoComplete="off" inputMode="email" maxLength={100} placeholder="Ví dụ haihoangt@qlhs.com" /></Form.Item>
-        <Form.Item name="role" label="Vai trò" rules={[{ required: true }]}><Select options={Object.entries(roleLabel).map(([value, label]) => ({ value, label }))} /></Form.Item>
-        {role === "STUDENT" && <Form.Item name="studentId" label="Mã học sinh" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: "100%" }} /></Form.Item>}
+        <Form.Item name="role" label="Vai trò" rules={[{ required: true }]}><Select options={roles.value?.map(({ code, name }) => ({ value: code, label: name }))} /></Form.Item>
+        {role === "STUDENT" && <Form.Item name="studentCode" label="Mã học sinh" rules={[{ required: true, whitespace: true }]}>
+          <Input maxLength={100} placeholder="Ví dụ HS000001" />
+        </Form.Item>}
         <Form.Item name="password" label={selected ? "Mật khẩu mới (nếu đổi)" : "Mật khẩu"} rules={[{ required: !selected }, { min: 8, message: "Dùng ít nhất 8 ký tự" }]}><Input.Password autoComplete="new-password" /></Form.Item>
         <Form.Item name="active" label="Hoạt động" valuePropName="checked"><Switch /></Form.Item>
       </Form>

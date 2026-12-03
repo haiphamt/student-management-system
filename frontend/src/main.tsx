@@ -9,7 +9,7 @@ import AuthProvider from "./auth/AuthProvider";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ConfigProvider theme={{ token: { colorPrimary: "#1677ff" } }}>
+    <ConfigProvider theme={{ token: { colorPrimary: "#1677ff", fontFamily: "var(--sms-font-family)" } }}>
       <BrowserRouter>
         <AuthProvider><App /></AuthProvider>
       </BrowserRouter>

@@ -73,11 +73,26 @@ public class SchoolImport {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public Result plan(Input workbook, boolean commit) {
-        var plan = new Plan(workbook);
+        return execute(workbook, commit, false);
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public Result planAdmissions(Input workbook, boolean commit) {
+        return execute(workbook, commit, true);
+    }
+
+    private Result execute(Input workbook, boolean commit, boolean admissionsOnly) {
+        var plan = new Plan(workbook, admissionsOnly);
         if (!workbook.issues().isEmpty()) return plan.result(false);
         if (commit) db.queryForList("SELECT config_key FROM global_config WHERE config_key='maxTotal' FOR UPDATE");
-        plan.snapshot();
-        plan.process();
+        if (admissionsOnly) {
+            plan.loadTerms();
+            plan.loadStudents();
+            plan.each(STUDENTS, plan::student);
+        } else {
+            plan.snapshot();
+            plan.process();
+        }
         boolean ready = plan.issues.isEmpty();
         if (ready && commit) plan.writes.forEach(Runnable::run);
         return plan.result(ready && commit);
@@ -85,6 +100,7 @@ public class SchoolImport {
 
     private final class Plan {
         private final Input workbook;
+        private final boolean admissionsOnly;
         private final List<Issue> issues;
         private final List<Runnable> writes = new ArrayList<>();
         private final Map<String, Integer> counts = new LinkedHashMap<>();
@@ -109,10 +125,11 @@ public class SchoolImport {
         private final Set<Assignment> assignments = new HashSet<>();
         private final Set<Object> seen = new HashSet<>();
 
-        Plan(Input workbook) {
+        Plan(Input workbook, boolean admissionsOnly) {
             this.workbook = workbook;
+            this.admissionsOnly = admissionsOnly;
             this.issues = new ArrayList<>(workbook.issues());
-            SHEETS.forEach(sheet -> counts.put(sheet, 0));
+            (admissionsOnly ? List.of(STUDENTS) : SHEETS).forEach(sheet -> counts.put(sheet, 0));
         }
 
         Result result(boolean committed) {
@@ -134,17 +151,7 @@ public class SchoolImport {
                 years.put(year, new Ref(rs.getInt(1)));
                 if (rs.getBoolean(3)) currentYear = year;
             });
-            Map<Integer, TermKey> termById = new HashMap<>();
-            db.query("""
-                    SELECT s.id,y.year,s.term,s.start_date,s.end_date,s.status,s.min_age,s.max_age,s.max_class_size
-                    FROM semester s JOIN school_year y ON y.id=s.school_year_id ORDER BY s.id
-                    """, rs -> {
-                int id = rs.getInt(1);
-                var key = new TermKey(normalizeYear(rs.getString(2)), rs.getInt(3));
-                termById.put(id, key);
-                terms.put(key, new Term(new Ref(id), rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class),
-                        rs.getString(6), rs.getInt(7), rs.getInt(8), rs.getInt(9)));
-            });
+            Map<Integer, TermKey> termById = loadTerms();
             Map<Integer, Ref> classroomById = new HashMap<>();
             Map<Integer, TermKey> classroomTerm = new HashMap<>();
             db.query("SELECT id,semester_id,grade_id,name FROM class_term ORDER BY id", rs -> {
@@ -166,17 +173,7 @@ public class SchoolImport {
                 String id = rs.getString(1);
                 catalog.put(codeKey(id), new CatalogSubject(id, rs.getString(2), rs.getBoolean(3)));
             });
-            Map<Integer, Ref> studentById = new HashMap<>();
-            db.query("SELECT id,name,gender,dob,address,email,status,admitted_on,deleted_at,source_code FROM student ORDER BY id", rs -> {
-                Ref ref = new Ref(rs.getInt(1));
-                studentById.put(ref.id, ref);
-                String email = codeKey(rs.getString(6));
-                var student = new Student(ref, rs.getString(10), rs.getString(2), rs.getString(3),
-                        rs.getObject(4, LocalDate.class), rs.getString(5), email, rs.getString(7),
-                        rs.getObject(8, LocalDate.class), rs.getObject(9, LocalDateTime.class) != null);
-                studentsByEmail.put(email, student);
-                if (student.sourceCode() != null) existingStudentCodes.put(codeKey(student.sourceCode()), student);
-            });
+            Map<Integer, Ref> studentById = loadStudents();
             db.query("SELECT class_term_id,student_id,valid_to FROM class_detail ORDER BY valid_to ASC,id DESC", rs -> {
                 int classroom = rs.getInt(1);
                 var key = new MemberKey(classroomTerm.get(classroom), studentById.get(rs.getInt(2)));
@@ -202,6 +199,37 @@ public class SchoolImport {
             });
         }
 
+        private Map<Integer, TermKey> loadTerms() {
+            Map<Integer, TermKey> termById = new HashMap<>();
+            db.query("""
+                    SELECT s.id,y.year,s.term,s.start_date,s.end_date,s.status,s.min_age,s.max_age,s.max_class_size
+                    FROM semester s JOIN school_year y ON y.id=s.school_year_id ORDER BY s.id
+                    """, rs -> {
+                int id = rs.getInt(1);
+                String year = rs.getString(2);
+                var key = new TermKey(admissionsOnly ? year : normalizeYear(year), rs.getInt(3));
+                termById.put(id, key);
+                terms.put(key, new Term(new Ref(id), rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class),
+                        rs.getString(6), rs.getInt(7), rs.getInt(8), rs.getInt(9)));
+            });
+            return termById;
+        }
+
+        private Map<Integer, Ref> loadStudents() {
+            Map<Integer, Ref> studentById = new HashMap<>();
+            db.query("SELECT id,name,gender,dob,address,email,status,admitted_on,deleted_at,source_code FROM student ORDER BY id", rs -> {
+                Ref ref = new Ref(rs.getInt(1));
+                studentById.put(ref.id, ref);
+                String email = codeKey(rs.getString(6));
+                var student = new Student(ref, rs.getString(10), rs.getString(2), rs.getString(3),
+                        rs.getObject(4, LocalDate.class), rs.getString(5), email, rs.getString(7),
+                        rs.getObject(8, LocalDate.class), rs.getObject(9, LocalDateTime.class) != null);
+                studentsByEmail.put(email, student);
+                if (student.sourceCode() != null) existingStudentCodes.put(codeKey(student.sourceCode()), student);
+            });
+            return studentById;
+        }
+
         void process() {
             each(TERMS, this::term);
             workbookYears.forEach((year, line) -> {
@@ -212,6 +240,7 @@ public class SchoolImport {
             each(CLASSES, this::classroom);
             each(SUBJECTS, this::subject);
             each(STUDENTS, this::student);
+            if (issues.stream().anyMatch(issue -> List.of(TERMS, CLASSES, SUBJECTS, STUDENTS).contains(issue.sheet()))) return;
             each(MEMBERSHIPS, this::membership);
             each(TEACHERS, this::teacher);
             each(ACCOUNTS, this::account);
@@ -225,7 +254,7 @@ public class SchoolImport {
                 try {
                     parse.accept(line);
                 } catch (RowError error) {
-                    issue(issues, line.sheet(), line.row(), error.getMessage());
+                    issue(issues, line.sheet(), line.row(), line.excelColumn(error.column), error.getMessage());
                 }
             }
         }
@@ -281,7 +310,7 @@ public class SchoolImport {
                     subject_pass_score,term_pass_score,score_scale,subject_formula) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                     """, () -> args(savedYear.id, key.term(), start, end, status,
                     cfg("minAge", "15"), cfg("maxAge", "20"), cfg("maxTotal", "40"), cfg("minScorePass", "5"),
-                    cfg("termPassScore", "5"), cfg("scoreScale", "1"), cfg("subjectFormula", "WEIGHTED_PER_SCORE")));
+                    cfg("termPassScore", "5"), cfg("scoreScale", "1"), "WEIGHTED_PER_SCORE"));
             terms.put(key, new Term(id, start, end, status, Integer.parseInt(cfg("minAge", "15")),
                     Integer.parseInt(cfg("maxAge", "20")), Integer.parseInt(cfg("maxTotal", "40"))));
             increment(TERMS);
@@ -335,29 +364,40 @@ public class SchoolImport {
         }
 
         void student(Line line) {
-            String sourceCode = line.required(0, 100);
-            String code = codeKey(sourceCode);
-            unique("code:" + code, "Mã học sinh nguồn");
+            String sourceCode = admissionsOnly ? null : line.required(0, 100);
+            String code = sourceCode == null ? null : codeKey(sourceCode);
+            if (code != null && !seen.add("code:" + code)) throw invalid(0, "Mã học sinh nguồn bị trùng trong tệp.");
             String name = line.required(1, 255);
-            String gender = choose(Map.of("nam", "M", "nu", "F", "m", "M", "f", "F"), line.text(2), "Giới tính");
+            String gender = Map.of("nam", "M", "nu", "F", "m", "M", "f", "F").get(textKey(line.text(2)));
+            if (gender == null) throw invalid(2, "Giới tính cần là Nam hoặc Nữ.");
             LocalDate birth = line.date(3);
             LocalDate admitted = line.date(4);
-            check(!birth.isAfter(admitted) && !admitted.isAfter(LocalDate.now()),
-                    "Ngày sinh phải trước ngày tiếp nhận và ngày tiếp nhận không được nằm trong tương lai.");
+            if (birth.isAfter(admitted)) throw invalid(3, "Ngày sinh không được sau ngày tiếp nhận.");
+            if (admitted.isAfter(LocalDate.now())) throw invalid(4, "Ngày tiếp nhận không được nằm trong tương lai.");
             String email = line.required(5, 255).toLowerCase(Locale.ROOT);
-            check(email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+"), "Email không đúng định dạng.");
-            unique("email:" + email, "Email học sinh");
+            if (!email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw invalid(5, "Email không đúng định dạng.");
+            if (!seen.add("email:" + email)) throw invalid(5, "Email học sinh bị trùng trong tệp.");
             String address = line.required(6, 255);
-            String state = choose(STUDENT_STATES, line.text(7), "Trạng thái học sinh");
+            String state = admissionsOnly && line.text(7).isBlank() ? "ACTIVE" : STUDENT_STATES.get(textKey(line.text(7)));
+            if (admissionsOnly && !"ACTIVE".equals(state)) {
+                throw invalid(7, "Hồ sơ tiếp nhận mới phải ở trạng thái Đang hoạt động.");
+            }
+            if (state == null) throw invalid(7, "Trạng thái học sinh không hợp lệ.");
             Student existingByEmail = studentsByEmail.get(email);
-            Student existing = existingStudentCodes.getOrDefault(code, existingByEmail);
+            Student existingByCode = existingStudentCodes.get(code);
+            Student existing = existingByCode == null ? existingByEmail : existingByCode;
             if (existing != null) {
-                check((existing.sourceCode() == null || codeKey(existing.sourceCode()).equals(code))
+                boolean same = (code == null || existing.sourceCode() == null || codeKey(existing.sourceCode()).equals(code))
                                 && !existing.deleted() && existing.email().equals(email)
                                 && existing.name().equals(name) && existing.gender().equals(gender)
                                 && existing.birth().equals(birth) && existing.address().equals(address)
-                                && existing.state().equals(state) && existing.admitted().equals(admitted),
-                        "Mã học sinh hoặc email đã gắn với hồ sơ khác. Hãy đối chiếu hồ sơ hiện tại trước khi nhập.");
+                                && existing.state().equals(state) && existing.admitted().equals(admitted);
+                if (!same) {
+                    if (admissionsOnly) throw invalid(5, "Email đã gắn với hồ sơ hiện có. Hãy đối chiếu hồ sơ trước khi nhập.");
+                    throw invalid(existingByCode == null ? 5 : 0,
+                            "Mã học sinh hoặc email đã gắn với hồ sơ hiện có. Hãy đối chiếu hồ sơ trước khi nhập.");
+                }
+                if (admissionsOnly) return;
                 studentsByCode.put(code, existing);
                 if (existing.sourceCode() == null) {
                     writes.add(() -> db.update("UPDATE student SET source_code=? WHERE id=? AND source_code IS NULL",
@@ -369,16 +409,20 @@ public class SchoolImport {
 
             List<Term> admissionTerms = terms.values().stream()
                     .filter(term -> !admitted.isBefore(term.start()) && !admitted.isAfter(term.end())).toList();
-            check(admissionTerms.size() == 1, "Ngày tiếp nhận cần thuộc đúng một học kỳ.");
+            if (admissionTerms.size() != 1) throw invalid(4, "Ngày tiếp nhận cần thuộc đúng một học kỳ.");
             Term admission = admissionTerms.get(0);
+            if (admissionsOnly && !"OPEN".equals(admission.status())) {
+                throw invalid(4, "Chỉ được tiếp nhận học sinh trong học kỳ đang mở.");
+            }
             int age = Period.between(birth, admitted).getYears();
-            check(age >= admission.minAge() && age <= admission.maxAge(),
-                    "Tuổi nằm ngoài quy định của học kỳ tiếp nhận.");
+            if (age < admission.minAge() || age > admission.maxAge()) {
+                throw invalid(3, "Tuổi nằm ngoài quy định của học kỳ tiếp nhận.");
+            }
             Ref id = insert("INSERT INTO student(source_code,name,gender,dob,address,email,status,admitted_on) VALUES(?,?,?,?,?,?,?,?)",
                     () -> args(sourceCode, name, gender, birth, address, email, state, admitted));
             Student student = new Student(id, sourceCode, name, gender, birth, address, email, state, admitted, false);
             studentsByEmail.put(email, student);
-            studentsByCode.put(code, student);
+            if (code != null) studentsByCode.put(code, student);
             increment(STUDENTS);
         }
 

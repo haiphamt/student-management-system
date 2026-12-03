@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Result } from "antd";
 import type { ReactNode } from "react";
-import { firstPath, type AppPath } from "./auth/access";
+import { firstPath, type AdminPath, type AppPath } from "./auth/access";
 import { useSession } from "./auth/context";
 import LoginPage from "./pages/LoginPage";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -27,9 +27,10 @@ import SubjectRulesPage from "./pages/config/SubjectRulesPage";
 import PassScorePage from "./pages/config/PassScorePage";
 import ScoreTypesPage from "./pages/config/ScoreTypesPage";
 
-const screens: Record<AppPath, ReactNode> = {
+const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
   "/students": <StudentDirectoryPage />,
   "/students/add": <AddStudentPage />,
+  "/students/import": <ImportDataPage studentsOnly />,
   "/students/search": <SearchStudentPage />,
   "/students/edit": <EditStudentPage />,
   "/school-years": <SchoolYearPage />,
@@ -41,15 +42,29 @@ const screens: Record<AppPath, ReactNode> = {
   "/summary/subject": <ReportPage key="subject" bySubject />,
   "/summary/term": <ReportPage key="term" bySubject={false} />,
   "/me": <PersonalPage />,
-  "/accounts": <AccountsPage />,
-  "/roles": <RolesPage />,
-  "/import-data": <ImportDataPage />,
   "/config/student-rules": <StudentRulesPage />,
   "/config/class-rules": <ClassRulesPage />,
   "/config/subject-rules": <SubjectRulesPage />,
   "/config/score-types": <ScoreTypesPage />,
   "/config/pass-score": <PassScorePage />,
 };
+
+const adminScreens: Record<AdminPath, ReactNode> = {
+  "/admin/accounts": <AccountsPage />,
+  "/admin/roles": <RolesPage />,
+  "/admin/import-data": <ImportDataPage />,
+  "/admin/config/student-rules": <StudentRulesPage />,
+  "/admin/config/class-rules": <ClassRulesPage />,
+  "/admin/config/subject-rules": <SubjectRulesPage />,
+  "/admin/config/score-types": <ScoreTypesPage />,
+  "/admin/config/pass-score": <PassScorePage />,
+};
+
+const previousAdminRoutes = {
+  "/accounts": "/admin/accounts",
+  "/roles": "/admin/roles",
+  "/import-data": "/admin/import-data",
+} as const satisfies Record<string, AdminPath>;
 
 function HomePage() {
   const { actor } = useSession();
@@ -61,19 +76,29 @@ export default function App() {
   return (
     <Routes>
       <Route path="/auth/login" element={<LoginPage />} />
+      <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
       <Route
-        path="/"
+        path="/admin"
         element={
-          <ProtectedRoute>
-            <AppLayout />
+          <ProtectedRoute area="admin">
+            <AppLayout admin />
           </ProtectedRoute>
         }
       >
         <Route index element={<HomePage />} />
-        {(Object.keys(screens) as AppPath[]).map((path) => (
-          <Route key={path} path={path} element={<ProtectedRoute path={path}>{screens[path]}</ProtectedRoute>} />
+        {(Object.keys(adminScreens) as AdminPath[]).map((path) => (
+          <Route key={path} path={path} element={<ProtectedRoute path={path}>{adminScreens[path]}</ProtectedRoute>} />
+        ))}
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Route>
+      <Route element={<ProtectedRoute area="academic"><AppLayout /></ProtectedRoute>}>
+        {(Object.keys(academicScreens) as (keyof typeof academicScreens)[]).map((path) => (
+          <Route key={path} path={path} element={<ProtectedRoute path={path}>{academicScreens[path]}</ProtectedRoute>} />
         ))}
       </Route>
+      {Object.entries(previousAdminRoutes).map(([path, target]) => (
+        <Route key={path} path={path} element={<ProtectedRoute path={target}><Navigate to={target} replace /></ProtectedRoute>} />
+      ))}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

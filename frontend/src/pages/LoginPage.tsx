@@ -1,37 +1,55 @@
-import { Button, Form, Input, message } from "antd";
+import { Alert, Button, Form, Input, message } from "antd";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { login, type LoginRequest } from "../api/auth";
+import { changeInitialPassword, login, type LoginRequest, type TokenResponse } from "../api/auth";
+import { problem } from "../api/requests";
 import { useSession } from "../auth/context";
+
+interface InitialPasswordFields {
+  password: string;
+  newPassword: string;
+  confirmation: string;
+}
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { start } = useSession();
+  const { start, end } = useSession();
   const [loading, setLoading] = useState(false);
+  const [pendingUsername, setPendingUsername] = useState<string>();
   const [messageApi, contextHolder] = message.useMessage();
+
+  const openSession = ({ token, user }: TokenResponse, success: string) => {
+    start(token, user);
+    messageApi.success(success);
+    navigate("/", { replace: true });
+  };
 
   const onFinish = async (values: LoginRequest) => {
     setLoading(true);
     try {
-      const { token, user } = await login(values);
-      start(token, user);
-      messageApi.success("Đăng nhập thành công");
-      navigate("/", { replace: true });
-    } catch (err: unknown) {
-      const fallback = "Tên đăng nhập hoặc mật khẩu không đúng";
-      let text = fallback;
-      if (
-        typeof err === "object" &&
-        err !== null &&
-        "response" in err &&
-        typeof (err as { response?: unknown }).response === "object"
-      ) {
-        const data = (err as { response?: { data?: { message?: string } } })
-          .response?.data;
-        if (data?.message) text = data.message;
+      const session = await login(values);
+      if (session.mustChangePassword) {
+        end();
+        setPendingUsername(values.username.trim());
+      } else {
+        openSession(session, "Đăng nhập thành công");
       }
-      messageApi.error(text);
+    } catch (err: unknown) {
+      messageApi.error(problem(err, "Tên đăng nhập hoặc mật khẩu không đúng"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onPasswordChange = async ({ password, newPassword }: InitialPasswordFields) => {
+    if (!pendingUsername) return;
+    setLoading(true);
+    try {
+      const session = await changeInitialPassword({ username: pendingUsername, password, newPassword });
+      openSession(session, "Đã đổi mật khẩu");
+    } catch (err: unknown) {
+      messageApi.error(problem(err, "Không đổi được mật khẩu"));
     } finally {
       setLoading(false);
     }
@@ -41,8 +59,60 @@ export default function LoginPage() {
     <main style={styles.page}>
       {contextHolder}
       <div style={styles.card}>
-        <h1 style={styles.title}>Quản lý học sinh</h1>
-        <Form
+        <h1 style={styles.title}>{pendingUsername ? "Đổi mật khẩu" : "Quản lý học sinh"}</h1>
+        {pendingUsername ? (
+          <Form<InitialPasswordFields>
+            key="initial-password"
+            name="initial-password"
+            layout="vertical"
+            onFinish={onPasswordChange}
+            disabled={loading}
+          >
+            <Alert type="info" showIcon title="Đổi mật khẩu lần đầu để vào hệ thống." style={{ marginBottom: 16 }} />
+            <Form.Item
+              name="password"
+              label="Mật khẩu ban đầu"
+              rules={[{ required: true, message: "Nhập mật khẩu ban đầu" }]}
+            >
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Form.Item
+              name="newPassword"
+              label="Mật khẩu mới"
+              rules={[
+                { required: true, message: "Nhập mật khẩu mới" },
+                {
+                  validator: (_, value) => {
+                    if (!value || (value.trim() && value.length >= 8 && new TextEncoder().encode(value).length <= 72)) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error("Mật khẩu mới phải có ít nhất 8 ký tự và tối đa 72 byte."));
+                  },
+                },
+              ]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item
+              name="confirmation"
+              label="Nhập lại mật khẩu mới"
+              dependencies={["newPassword"]}
+              rules={[
+                { required: true, message: "Nhập lại mật khẩu mới" },
+                ({ getFieldValue }) => ({
+                  validator: (_, value) => !value || value === getFieldValue("newPassword")
+                    ? Promise.resolve()
+                    : Promise.reject(new Error("Hai mật khẩu mới chưa khớp.")),
+                }),
+              ]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" block loading={loading}>Đổi mật khẩu</Button>
+            <Button type="link" block onClick={() => setPendingUsername(undefined)}>Quay lại đăng nhập</Button>
+          </Form>
+        ) : <Form
+          key="login"
           name="login"
           layout="vertical"
           requiredMark={false}
@@ -79,7 +149,7 @@ export default function LoginPage() {
               Đăng nhập
             </Button>
           </Form.Item>
-        </Form>
+        </Form>}
       </div>
     </main>
   );

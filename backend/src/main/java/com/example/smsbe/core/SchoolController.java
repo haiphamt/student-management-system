@@ -9,8 +9,11 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static com.example.smsbe.core.Api.*;
@@ -28,10 +31,10 @@ public class SchoolController {
     record ClassInput(Integer grade,String name,Integer total) {}
     record Semester(int id,int schoolYearId,int term,LocalDate startDate,LocalDate endDate,String status,
                     int minAge,int maxAge,int maxClassSize,BigDecimal subjectPassScore,BigDecimal termPassScore,
-                    int scoreScale,String subjectFormula) {}
+                    int scoreScale,String subjectFormula,LocalDateTime gradeEntryDeadline) {}
     record SemesterInput(LocalDate startDate,LocalDate endDate,String status,Integer minAge,Integer maxAge,
                          Integer maxClassSize,BigDecimal subjectPassScore,BigDecimal termPassScore,Integer scoreScale,
-                         String subjectFormula) {}
+                         String subjectFormula,LocalDateTime gradeEntryDeadline,Boolean clearGradeEntryDeadline) {}
     record SemesterSubject(int id,int semesterId,String subjectId,String name,BigDecimal weight) {}
     record SubjectInput(String subjectId,BigDecimal weight) {}
 
@@ -39,7 +42,7 @@ public class SchoolController {
     static final RowMapper<Semester> SEMESTER=(r,n)->new Semester(r.getInt("id"),r.getInt("school_year_id"),r.getInt("term")+1,
             r.getObject("start_date",LocalDate.class),r.getObject("end_date",LocalDate.class),r.getString("status"),r.getInt("min_age"),
             r.getInt("max_age"),r.getInt("max_class_size"),r.getBigDecimal("subject_pass_score"),r.getBigDecimal("term_pass_score"),
-            r.getInt("score_scale"),r.getString("subject_formula"));
+            r.getInt("score_scale"),"WEIGHTED_PER_SCORE",r.getObject("grade_entry_deadline",LocalDateTime.class));
     private static final RowMapper<SemesterSubject> SUBJECT=(r,n)->new SemesterSubject(r.getInt("id"),r.getInt("semester_id"),
             r.getString("subject_id"),r.getString("subject_name"),r.getBigDecimal("weight"));
     private static final String CLASS_LIST="""
@@ -144,11 +147,23 @@ public class SchoolController {
         int scale=given(body.scoreScale(),old.scoreScale());
         var subject=given(body.subjectPassScore(),old.subjectPassScore());
         var term=given(body.termPassScore(),old.termPassScore());
-        String formula=given(body.subjectFormula(),old.subjectFormula());
+        if (body.subjectFormula()!=null && !"WEIGHTED_PER_SCORE".equals(body.subjectFormula())) {
+            throw bad("Điểm môn áp hệ số cho từng điểm.");
+        }
         if (!Set.of("PLANNED","OPEN","CLOSED").contains(status) || (old.status().equals("OPEN")&&status.equals("PLANNED"))
                 || minAge<0||maxAge<minAge||maxAge>120||maxSize<1||scale<0||scale>2
-                || !Set.of("WEIGHTED_PER_SCORE","WEIGHTED_PER_TYPE").contains(formula) || !validScore(subject)||!validScore(term)) {
+                || !validScore(subject)||!validScore(term)) {
             throw bad("Trạng thái hoặc quy định của học kỳ không hợp lệ.");
+        }
+        boolean clearDeadline=Boolean.TRUE.equals(body.clearGradeEntryDeadline());
+        if (clearDeadline && body.gradeEntryDeadline()!=null) throw bad("Chọn đặt hạn hoặc bỏ hạn nhập điểm.");
+        LocalDateTime cutoff=clearDeadline?null:given(body.gradeEntryDeadline(),old.gradeEntryDeadline());
+        if (cutoff!=null && cutoff.toLocalDate().isBefore(start)) {
+            throw bad("Hạn nhập điểm không thể trước ngày bắt đầu học kỳ.");
+        }
+        if (old.gradeEntryDeadline()!=null && !Objects.equals(old.gradeEntryDeadline(),cutoff)
+                && !LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).isBefore(old.gradeEntryDeadline())) {
+            throw conflict("Hạn nhập điểm đã qua. Điều chỉnh điểm bằng quy trình xét duyệt.");
         }
         if (maxSize!=old.maxClassSize()) {
             Integer largest=db.queryForObject("""
@@ -161,8 +176,9 @@ public class SchoolController {
         }
         db.update("""
                 UPDATE semester SET start_date=?,end_date=?,status=?,min_age=?,max_age=?,max_class_size=?,
-                    subject_pass_score=?,term_pass_score=?,score_scale=?,subject_formula=? WHERE id=?
-                """,start,end,status,minAge,maxAge,maxSize,subject,term,scale,formula,semesterId);
+                    subject_pass_score=?,term_pass_score=?,score_scale=?,subject_formula='WEIGHTED_PER_SCORE',
+                    grade_entry_deadline=? WHERE id=?
+                """,start,end,status,minAge,maxAge,maxSize,subject,term,scale,cutoff,semesterId);
         return data(findSemester(db,semesterId,false));
     }
 
@@ -304,7 +320,7 @@ public class SchoolController {
                 INSERT INTO semester(school_year_id,term,start_date,end_date,status,min_age,max_age,max_class_size,
                     subject_pass_score,term_pass_score,score_scale,subject_formula) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 """,id,term,start,end,status,cfg("minAge","15"),cfg("maxAge","20"),cfg("maxTotal","40"),
-                cfg("minScorePass","5"),cfg("termPassScore","5"),cfg("scoreScale","1"),cfg("subjectFormula","WEIGHTED_PER_SCORE"));
+                cfg("minScorePass","5"),cfg("termPassScore","5"),cfg("scoreScale","1"),"WEIGHTED_PER_SCORE");
         db.update("""
                 INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight)
                 SELECT id0.id,s.id,s.name,s.weight FROM subject s CROSS JOIN

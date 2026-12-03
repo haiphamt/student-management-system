@@ -3,6 +3,7 @@ package com.example.smsbe.core;
 import com.example.smsbe.access.Access;
 import com.example.smsbe.access.AccountUsername;
 import com.example.smsbe.response.ResponseWrapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -10,27 +11,37 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static com.example.smsbe.core.Api.*;
 
 @RestController
 @RequestMapping("/v1")
 public class AccountsController {
+    private static final Pattern ROLE_CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
     private static final String ACCOUNTS = """
             SELECT u.id,u.username,u.display_name,u.student_id,u.is_active,r.code AS role
             FROM app_user u JOIN app_role r ON r.id=u.role_id
             """;
-    private static final RowMapper<Account> ACCOUNT = (r, n) -> new Account(r.getInt("id"), r.getString("username"),
-            r.getString("display_name"), r.getString("role"), r.getObject("student_id", Integer.class), r.getBoolean("is_active"));
+    private static final RowMapper<Account> ACCOUNT = (r, n) -> {
+        Integer studentId=r.getObject("student_id", Integer.class);
+        String studentCode=studentId==null?null:StudentCode.display(studentId);
+        return new Account(r.getInt("id"),r.getString("username"),r.getString("display_name"),r.getString("role"),
+                studentId,r.getBoolean("is_active"),studentCode);
+    };
 
-    record Account(int id, String username, String displayName, String role, Integer studentId, boolean active) {}
+    record Account(int id, String username, String displayName, String role, Integer studentId, boolean active, String studentCode) {}
     record LoginDetails(String username, String passwordHash) {}
-    record SaveAccount(String username, String displayName, String role, Integer studentId, Boolean active, String password) {}
+    record SaveAccount(String username, String displayName, String role, Integer studentId, Boolean active, String password, String studentCode) {}
     record Role(int id, String code, String name, List<String> permissions) {}
     record Permission(String code, String name) {}
+    record CreateRole(String code, String name, List<String> permissions) {}
+    record EditRole(String name, List<String> permissions) {}
     record SavePermissions(List<String> permissions) {}
 
     private final JdbcTemplate db;
@@ -60,7 +71,7 @@ public class AccountsController {
     @Transactional
     ResponseWrapper<Account> edit(@PathVariable int id, @RequestBody SaveAccount body) {
         var actor = admin("USER_MANAGE");
-        if (actor.id() == id && (Boolean.FALSE.equals(body.active()) || !actor.role().equals(body.role()))) {
+        if (actor.id() == id && (Boolean.FALSE.equals(body.active()) || !actor.role().equals(roleCode(body.role())))) {
             throw bad("Bạn không thể tự vô hiệu hóa hoặc đổi nhóm quyền của tài khoản đang đăng nhập.");
         }
         return data(save(id, body));
@@ -81,9 +92,16 @@ public class AccountsController {
                 !db.queryForList("SELECT id FROM app_user WHERE username=?", Integer.class,username).isEmpty()) {
             throw conflict("Tên đăng nhập đã được sử dụng.");
         }
-        String roleCode=required(body.role(),32,"Nhóm quyền");
+        String roleCode=roleCode(body.role());
         int roleId=one(db,"SELECT id FROM app_role WHERE code=?",(r,n)->r.getInt(1),"nhóm quyền",roleCode);
         Integer studentId=body.studentId();
+        if (body.studentCode()!=null && !body.studentCode().isBlank()) {
+            if (!Access.STUDENT.equals(roleCode)) throw bad("Mã học sinh chỉ áp dụng cho tài khoản học sinh.");
+            Integer matchedId=StudentCode.resolve(db,required(body.studentCode(),100,"Mã học sinh"));
+            if (matchedId==null) throw bad("Không tìm thấy mã học sinh.");
+            if (studentId!=null && !studentId.equals(matchedId)) throw bad("Mã học sinh và mã hồ sơ không khớp.");
+            studentId=matchedId;
+        }
         if ((studentId != null) != Access.STUDENT.equals(roleCode)) throw bad("Tài khoản học sinh phải gắn đúng một hồ sơ học sinh.");
         if (studentId != null) one(db,"SELECT id FROM student WHERE id=? AND deleted_at IS NULL",(r,n)->r.getInt(1),"học sinh",studentId);
         String supplied=body.password();
@@ -104,7 +122,7 @@ public class AccountsController {
             if (!Access.TEACHER.equals(roleCode)) {
                 db.update("UPDATE teaching_assignment SET is_active=FALSE WHERE teacher_user_id=? AND is_active=TRUE",id);
             }
-            if (changePassword) db.update("UPDATE app_user SET password_hash=? WHERE id=?",encoder.encode(supplied),id);
+            if (changePassword) db.update("UPDATE app_user SET password_hash=?,must_change_password=FALSE WHERE id=?",encoder.encode(supplied),id);
         }
         return one(db,ACCOUNTS+" WHERE u.id=?",ACCOUNT,"tài khoản",id);
     }
@@ -123,36 +141,83 @@ public class AccountsController {
         return data(db.query("SELECT code,name FROM permission ORDER BY code",(r,n)->new Permission(r.getString(1),r.getString(2))));
     }
 
+    @PostMapping("/roles")
+    @Transactional
+    ResponseWrapper<Role> createRole(@RequestBody CreateRole body) {
+        admin("ROLE_MANAGE");
+        String code=roleCode(body.code());
+        String name=required(body.name(),100,"Tên nhóm quyền");
+        List<Integer> permissionIds=permissionIds(code,body.permissions());
+        int id;
+        try {
+            id=insert(db,"INSERT INTO app_role(code,name) VALUES (?,?)",code,name);
+        } catch (DuplicateKeyException error) {
+            throw conflict("Mã nhóm quyền đã được sử dụng.");
+        }
+        return data(savePermissions(new Role(id,code,name,List.of()),permissionIds));
+    }
+
+    @PutMapping("/roles/{roleCode}")
+    @Transactional
+    ResponseWrapper<Role> editRole(@PathVariable String roleCode,@RequestBody EditRole body) {
+        admin("ROLE_MANAGE");
+        Role role=lockedRole(roleCode);
+        String name=required(body.name(),100,"Tên nhóm quyền");
+        List<Integer> permissionIds=permissionIds(role.code(),body.permissions());
+        db.update("UPDATE app_role SET name=? WHERE id=?",name,role.id());
+        return data(savePermissions(new Role(role.id(),role.code(),name,List.of()),permissionIds));
+    }
+
     @PutMapping("/roles/{roleCode}/permissions")
     @Transactional
     ResponseWrapper<Role> configure(@PathVariable String roleCode,@RequestBody SavePermissions body) {
-        var actor=admin("ROLE_MANAGE");
-        var role=one(db,"SELECT id,code,name FROM app_role WHERE code=? FOR UPDATE", (r,n)->new Role(r.getInt(1),r.getString(2),r.getString(3),List.of()),"nhóm quyền",roleCode);
-        if (body.permissions()==null || body.permissions().stream().anyMatch(value -> value==null || value.isBlank())) {
+        admin("ROLE_MANAGE");
+        Role role=lockedRole(roleCode);
+        return data(savePermissions(role,permissionIds(role.code(),body.permissions())));
+    }
+
+    private Role lockedRole(String code) {
+        return one(db,"SELECT id,code,name FROM app_role WHERE code=? FOR UPDATE",
+                (rs,row)->new Role(rs.getInt(1),rs.getString(2),rs.getString(3),List.of()),"nhóm quyền",roleCode(code));
+    }
+
+    private List<Integer> permissionIds(String roleCode, List<String> permissions) {
+        var catalog=new HashMap<String,Integer>();
+        db.query("SELECT code,id FROM permission",rs->{catalog.put(rs.getString(1),rs.getInt(2));});
+        if (permissions==null || permissions.stream().anyMatch(code -> code==null || !catalog.containsKey(code))) {
             throw bad("Danh sách quyền không hợp lệ.");
         }
-        var selection=new LinkedHashSet<>(body.permissions());
-        if (Access.ADMIN.equals(role.code()) && !selection.containsAll(Set.of("USER_MANAGE","ROLE_MANAGE"))) {
+        var selection=new LinkedHashSet<>(permissions);
+        if (Access.ADMIN.equals(roleCode) && !selection.containsAll(Set.of("USER_MANAGE","ROLE_MANAGE"))) {
             throw bad("Nhóm quản trị phải giữ quyền quản lý tài khoản và cấu hình quyền.");
         }
-        if (Access.STUDENT.equals(role.code()) && !Set.of("SELF_VIEW").containsAll(selection)) {
-            throw bad("Nhóm học sinh chỉ được cấp quyền xem hồ sơ và điểm cá nhân.");
+        if (selection.stream().anyMatch(code -> !Access.canGrant(roleCode,code))) {
+            throw bad("Có quyền không phù hợp với phạm vi của nhóm đã chọn.");
         }
-        if (actor.role().equals(role.code()) && !selection.contains("ROLE_MANAGE")) {
-            throw bad("Bạn không thể bỏ quyền cấu hình quyền của chính nhóm đang đăng nhập.");
-        }
-        var ids=selection.stream().map(code->one(db,"SELECT id FROM permission WHERE code=?",(r,n)->r.getInt(1),"quyền "+code,code)).toList();
+        return selection.stream().map(catalog::get).toList();
+    }
+
+    private Role savePermissions(Role role, List<Integer> permissionIds) {
         db.update("DELETE FROM role_permission WHERE role_id=?",role.id());
         db.batchUpdate("INSERT INTO role_permission(role_id,permission_id) VALUES(?,?)",
-                ids.stream().map(permissionId -> new Object[]{role.id(),permissionId}).toList());
-        return data(readPermissions(role));
+                permissionIds.stream().map(id -> new Object[]{role.id(),id}).toList());
+        return readPermissions(role);
     }
 
     private Role readPermissions(Role role) {
-        return new Role(role.id(),role.code(),role.name(),db.queryForList("""
+        var permissions=db.queryForList("""
                 SELECT p.code FROM permission p JOIN role_permission rp ON p.id=rp.permission_id
                 WHERE rp.role_id=? ORDER BY p.code
-                """,String.class,role.id()));
+                """,String.class,role.id()).stream().filter(code -> Access.canGrant(role.code(),code)).toList();
+        return new Role(role.id(),role.code(),role.name(),permissions);
+    }
+
+    private static String roleCode(String value) {
+        String code=required(value,32,"Mã nhóm quyền");
+        if (!ROLE_CODE.matcher(code).matches()) {
+            throw bad("Mã nhóm quyền bắt đầu bằng chữ cái, chỉ gồm chữ cái tiếng Anh, chữ số và dấu gạch dưới.");
+        }
+        return code.toUpperCase(Locale.ROOT);
     }
 
     private Access.Actor admin(String permission) {

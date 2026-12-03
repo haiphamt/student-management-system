@@ -6,6 +6,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Space,
   Table,
   message,
 } from "antd";
@@ -21,9 +22,13 @@ import {
   updateMaxTotal,
 } from "../../api/config";
 import { problem as extractError } from "../../api/requests";
+import { can } from "../../auth/access";
+import { useSession } from "../../auth/context";
 import type { Grade } from "../../types";
 
 export default function ClassRulesPage() {
+  const { actor } = useSession();
+  const writable = can(actor, "CONFIG_WRITE");
   const [maxTotal, setMaxTotal] = useState<number | null>(null);
   const [newMax, setNewMax] = useState<number | null>(null);
   const [grades, setGrades] = useState<Grade[]>([]);
@@ -43,7 +48,7 @@ export default function ClassRulesPage() {
   }, [messageApi]);
 
   const saveMax = async () => {
-    if (newMax == null) return;
+    if (!writable || newMax == null) return;
     try {
       setMaxTotal(await updateMaxTotal(newMax));
       setNewMax(null);
@@ -54,6 +59,7 @@ export default function ClassRulesPage() {
   };
 
   const submitGrade = async () => {
+    if (!writable) return;
     const v = await form.validateFields();
     try {
       const list = modal.editing
@@ -69,6 +75,7 @@ export default function ClassRulesPage() {
   };
 
   const remove = async (id: number) => {
+    if (!writable) return;
     try {
       setGrades(await deleteGrade(id));
       messageApi.success("Đã xoá khối");
@@ -78,18 +85,23 @@ export default function ClassRulesPage() {
   };
 
   const columns: ColumnsType<Grade> = [
-    { title: "Tên Khối", dataIndex: "grade", key: "grade" },
-    {
-      title: "",
+    { title: "Tên khối", dataIndex: "grade", key: "grade" },
+  ];
+  if (writable) {
+    columns.push({
+      title: "Thao tác",
       key: "action",
       width: 100,
       render: (_v, record) => (
         <span style={{ display: "inline-flex", gap: 16 }}>
           <Popconfirm title="Xoá khối này?" onConfirm={() => remove(record.id)}>
-            <DeleteOutlined style={{ color: "#ff4d4f", cursor: "pointer" }} />
+            <Button type="text" danger size="small" icon={<DeleteOutlined />} aria-label={`Xoá khối ${record.grade}`} />
           </Popconfirm>
-          <EditOutlined
-            style={{ color: "#1677ff", cursor: "pointer" }}
+          <Button
+            type="text"
+            size="small"
+            icon={<EditOutlined />}
+            aria-label={`Sửa khối ${record.grade}`}
             onClick={() => {
               form.setFieldsValue({ grade: record.grade });
               setModal({ open: true, editing: record });
@@ -97,59 +109,66 @@ export default function ClassRulesPage() {
           />
         </span>
       ),
-    },
-  ];
+    });
+  }
 
   return (
     <div>
       {contextHolder}
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
-        Thay đổi qui định về khối lớp
+        Quy định về khối lớp
       </h2>
       <Card style={{ maxWidth: 520, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 16 }}>
-          <span>SL :</span>
-          <Input disabled value={maxTotal != null ? String(maxTotal) : ""} style={{ width: 70 }} />
-          <span>
-            <span style={{ color: "#ff4d4f" }}>*</span> Sĩ Số Tối Đa:
-          </span>
-          <InputNumber min={0} value={newMax ?? undefined} onChange={(v) => setNewMax(v as number)} style={{ width: 120 }} />
-          <Button type="primary" onClick={saveMax}>
-            Lưu
-          </Button>
-        </div>
+        <Space wrap size={12} style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+          <Space>
+            <label htmlFor="class-rules-current-max">Sĩ số tối đa hiện tại</label>
+            <Input id="class-rules-current-max" disabled value={maxTotal != null ? String(maxTotal) : ""} style={{ width: 70 }} />
+          </Space>
+          {writable && (
+            <Space>
+              <label htmlFor="class-rules-max">Sĩ số mới</label>
+              <InputNumber id="class-rules-max" min={0} value={newMax} onChange={setNewMax} style={{ width: 100 }} />
+              <Button type="primary" onClick={saveMax}>
+                Lưu
+              </Button>
+            </Space>
+          )}
+        </Space>
 
         <Table
           rowKey="id"
           size="small"
           bordered
           pagination={false}
+          scroll={{ x: "max-content" }}
           columns={columns}
           dataSource={grades}
         />
-        <div style={{ textAlign: "center", marginTop: 16 }}>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => {
-              form.resetFields();
-              setModal({ open: true });
-            }}
-          >
-            Thêm khối
-          </Button>
-        </div>
+        {writable && (
+          <div style={{ textAlign: "center", marginTop: 16 }}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                form.resetFields();
+                setModal({ open: true });
+              }}
+            >
+              Thêm khối
+            </Button>
+          </div>
+        )}
       </Card>
 
-      <Modal
+      <Modal className="sms-form-dialog"
         title={modal.editing ? "Sửa Khối" : "Thêm Khối"}
-        open={modal.open}
+        open={writable && modal.open}
         onOk={submitGrade}
         onCancel={() => setModal({ open: false })}
-        okText="OK"
-        cancelText="Cancel"
+        okText="Lưu"
+        cancelText="Hủy"
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" size="large">
           <Form.Item label="Tên Khối" name="grade" rules={[{ required: true, message: "Nhập tên khối" }]}>
             <InputNumber min={1} style={{ width: "100%" }} placeholder="Nhập tên khối" />
           </Form.Item>

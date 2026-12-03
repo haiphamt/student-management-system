@@ -2,6 +2,7 @@ package com.example.smsbe.core;
 
 import com.example.smsbe.access.Access;
 import com.example.smsbe.response.ResponseWrapper;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -23,7 +26,10 @@ public class StudentsController {
             r.getObject("admitted_on",LocalDate.class),r.getString("source_code"));
 
     record Student(int id,String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn,
-                   String sourceCode) {}
+                   String sourceCode) {
+        @JsonProperty("studentCode")
+        public String studentCode() { return StudentCode.display(id); }
+    }
     record StudentInput(String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn) {}
     record Page<T>(long totalItems,long totalPages,int page,int size,List<T> content) {}
 
@@ -36,22 +42,49 @@ public class StudentsController {
     @Transactional(readOnly=true)
     ResponseWrapper<Page<Student>> list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="10") int size,
                                          @RequestParam(defaultValue="") String keyword,
-                                         @RequestParam(required=false) Integer classTermId) {
+                                         @RequestParam(required=false) Integer classTermId,
+                                         @RequestParam(required=false) Integer semesterId) {
         access.requireStaff("STUDENT_VIEW");
-        if (page<0||size<1||size>100||keyword.length()>255||(classTermId!=null&&classTermId<1)) {
+        if (page<0||size<1||size>100||keyword.length()>255||(classTermId!=null&&classTermId<1)||(semesterId!=null&&semesterId<1)) {
             throw bad("Tham số tìm kiếm không hợp lệ.");
         }
-        String pattern="%"+keyword.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        String code=keyword.trim();
+        Integer generatedId=StudentCode.generatedId(code);
+        String legacyCode=generatedId==null?code:null;
+        String pattern=generatedId==null?"%"+code.replace("!","!!").replace("%","!%").replace("_","!_")+"%":null;
         String where="""
                  FROM student st WHERE st.deleted_at IS NULL
-                 AND (st.name LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=?)
-                 AND (? IS NULL OR EXISTS (
-                     SELECT 1 FROM class_detail cd
-                     WHERE cd.student_id=st.id AND cd.class_term_id=? AND cd.valid_to IS NULL))
+                 AND (st.name LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=? OR st.id=?)
                 """;
-        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,pattern,keyword.trim(),keyword.trim(),classTermId,classTermId);
+        var parameters=new ArrayList<Object>(Arrays.asList(pattern,legacyCode,legacyCode,generatedId));
+        if (semesterId!=null) {
+            where+="""
+                 AND EXISTS (
+                     SELECT 1 FROM semester s
+                     WHERE s.id=? AND st.admitted_on<=s.end_date
+                       AND ((? IS NULL AND st.admitted_on>=s.start_date) OR EXISTS (
+                           SELECT 1 FROM class_detail cd JOIN class_term c ON c.id=cd.class_term_id
+                           WHERE cd.student_id=st.id AND c.semester_id=s.id AND (? IS NULL OR c.id=?)
+                             AND cd.valid_from<DATE_ADD(s.end_date,INTERVAL 1 DAY)
+                             AND (cd.valid_to IS NULL OR cd.valid_to>s.start_date)
+                       )))
+                 """;
+            parameters.add(semesterId);
+            parameters.add(classTermId);
+            parameters.add(classTermId);
+            parameters.add(classTermId);
+        } else if (classTermId!=null) {
+            where+="""
+                 AND EXISTS (SELECT 1 FROM class_detail cd
+                     WHERE cd.student_id=st.id AND cd.class_term_id=? AND cd.valid_to IS NULL)
+                 """;
+            parameters.add(classTermId);
+        }
+        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,parameters.toArray());
+        parameters.add(size);
+        parameters.add((long) page*size);
         List<Student> students=db.query("SELECT st.*"+where+" ORDER BY st.id DESC LIMIT ? OFFSET ?",
-                STUDENT,pattern,keyword.trim(),keyword.trim(),classTermId,classTermId,size,(long) page*size);
+                STUDENT,parameters.toArray());
         return data(new Page<>(count,(count+size-1)/size,page,size,students));
     }
 
@@ -77,6 +110,7 @@ public class StudentsController {
         access.requireStaff("STUDENT_WRITE");
         LocalDate admitted=body.admittedOn()==null?LocalDate.now():body.admittedOn();
         StudentInput valid=validate(body,admitted);
+        validateAdmission(valid,true);
         int id=insert(db,"INSERT INTO student(name,gender,dob,email,address,status,admitted_on) VALUES (?,?,?,?,?,?,?)",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted);
         return data(find(id));
@@ -88,11 +122,13 @@ public class StudentsController {
         access.requireStaff("STUDENT_WRITE");
         Student old=one(db,"SELECT * FROM student WHERE id=? AND deleted_at IS NULL FOR UPDATE",STUDENT,"học sinh",id);
         LocalDate admitted=body.admittedOn()==null?old.admittedOn():body.admittedOn();
-        if (!old.admittedOn().equals(admitted)) {
+        boolean admissionChanged=!old.admittedOn().equals(admitted);
+        if (admissionChanged) {
             Long count=db.queryForObject("SELECT COUNT(*) FROM class_detail WHERE student_id=?",Long.class,id);
             if (count!=null&&count>0) throw conflict("Học sinh đã phân lớp, không thể đổi ngày tiếp nhận.");
         }
         StudentInput valid=validate(body,admitted);
+        if (admissionChanged || !old.dob().equals(valid.dob())) validateAdmission(valid,false);
         db.update("UPDATE student SET name=?,gender=?,dob=?,email=?,address=?,status=?,admitted_on=? WHERE id=?",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted,id);
         return data(find(id));
@@ -126,10 +162,16 @@ public class StudentsController {
         String status=body.status()==null?"ACTIVE":body.status();
         if (!Set.of("ACTIVE","INACTIVE").contains(status)) throw bad("Trạng thái không hợp lệ.");
         if (body.dob()==null||body.dob().isAfter(admitted)||admitted.isAfter(LocalDate.now())) throw bad("Ngày sinh hoặc ngày tiếp nhận không hợp lệ.");
-        var terms=db.query("SELECT * FROM semester WHERE ? BETWEEN start_date AND end_date",SchoolController.SEMESTER,admitted);
-        if (terms.size()!=1) throw bad("Ngày tiếp nhận phải thuộc đúng một học kỳ.");
-        int age=Period.between(body.dob(),admitted).getYears();
-        if (age<terms.get(0).minAge()||age>terms.get(0).maxAge()) throw bad("Tuổi học sinh nằm ngoài quy định của học kỳ tiếp nhận.");
         return new StudentInput(name,body.gender(),body.dob(),email,address,status,admitted);
+    }
+
+    private void validateAdmission(StudentInput student,boolean requireOpen) {
+        var terms=db.query("SELECT * FROM semester WHERE ? BETWEEN start_date AND end_date"+(requireOpen?" FOR SHARE":""),
+                SchoolController.SEMESTER,student.admittedOn());
+        if (terms.size()!=1) throw bad("Ngày tiếp nhận phải thuộc đúng một học kỳ.");
+        var semester=terms.get(0);
+        if (requireOpen&&!"OPEN".equals(semester.status())) throw conflict("Chỉ được tiếp nhận trực tiếp học sinh trong học kỳ đang mở.");
+        int age=Period.between(student.dob(),student.admittedOn()).getYears();
+        if (age<semester.minAge()||age>semester.maxAge()) throw bad("Tuổi học sinh nằm ngoài quy định của học kỳ tiếp nhận.");
     }
 }

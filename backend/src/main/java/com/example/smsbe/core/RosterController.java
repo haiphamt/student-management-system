@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.text.Normalizer;
@@ -33,7 +34,7 @@ public class RosterController {
     record Detail(int id,StudentsController.Student student,boolean isAvailable) {}
     record Roster(int id,SchoolController.ClassInfo aclass,List<Detail> classDetail,String term) {}
     record InputRow(int row,Integer studentId,String error) {}
-    record PreviewRow(int row,Integer studentId,String name,String error) {}
+    record PreviewRow(int row,Integer studentId,String studentCode,String name,String error) {}
     record Preview(List<PreviewRow> rows,List<Integer> studentIds,boolean valid) {}
     record Confirm(List<Integer> studentIds) {}
     record CloneRequest(int sourceClassId,int sourceTerm,int targetClassId,int targetTerm,Boolean isOverride) {}
@@ -164,6 +165,7 @@ public class RosterController {
             Integer id=input.studentId();
             String error=input.error();
             String name=null;
+            String studentCode=null;
             if (error==null) {
                 var students=id==null||id<1?List.<StudentsController.Student>of():db.query(
                         "SELECT * FROM student WHERE id=? AND deleted_at IS NULL",StudentsController.STUDENT,id);
@@ -171,6 +173,7 @@ public class RosterController {
                 else {
                     var student=students.get(0);
                     name=student.name();
+                    studentCode=student.studentCode();
                     if (!incoming.add(id)) error="Mã học sinh bị trùng trong danh sách.";
                     else if (!"ACTIVE".equals(student.status())) error="Học sinh đang ngừng hoạt động.";
                     else if (student.admittedOn().isAfter(semester.endDate())) error="Học sinh được tiếp nhận sau học kỳ này.";
@@ -185,7 +188,7 @@ public class RosterController {
                     else additions.add(id);
                 }
             }
-            results.add(new PreviewRow(input.row(),id,name,error));
+            results.add(new PreviewRow(input.row(),id,studentCode,name,error));
         }
         return new Preview(results,additions,results.stream().allMatch(row->row.error()==null));
     }
@@ -287,18 +290,11 @@ public class RosterController {
                     inputs.add(new InputRow(i+1,null,"Mã học sinh không hợp lệ."));
                     continue;
                 }
-                var sourceIds=db.queryForList(
-                        "SELECT id FROM student WHERE source_code=? AND deleted_at IS NULL",Integer.class,code);
-                if (!sourceIds.isEmpty()) {
-                    inputs.add(new InputRow(i+1,sourceIds.get(0),null));
-                    continue;
-                }
                 try {
-                    int id=Integer.parseInt(code);
-                    if (id<1) throw new NumberFormatException();
-                    inputs.add(new InputRow(i+1,id,null));
-                } catch (NumberFormatException failure) {
-                    inputs.add(new InputRow(i+1,null,"Không tìm thấy mã học sinh."));
+                    Integer id=StudentCode.resolve(db,code);
+                    inputs.add(new InputRow(i+1,id,id==null?"Không tìm thấy mã học sinh.":null));
+                } catch (ResponseStatusException ambiguous) {
+                    inputs.add(new InputRow(i+1,null,ambiguous.getReason()));
                 }
             }
             if (inputs.isEmpty()) throw bad("Tệp Excel không có dòng học sinh.");

@@ -1,9 +1,10 @@
 import { Button, Card, Col, DatePicker, Form, Input, Row, Select, message } from "antd";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import dayjs from "dayjs";
 import { addStudent } from "../../api/students";
 import { problem } from "../../api/requests";
-import type { Gender } from "../../types";
+import { displayStudentCode, type Gender } from "../../types";
 
 interface FormValues {
   name: string;
@@ -31,7 +32,7 @@ export default function AddStudentPage() {
         admittedOn: values.admittedOn.format("YYYY-MM-DD"),
         status: "ACTIVE",
       });
-      messageApi.success(`Đã tiếp nhận học sinh mã ${added.id}`);
+      messageApi.success(`Đã tiếp nhận học sinh mã ${displayStudentCode(added)}`);
       form.resetFields();
     } catch (err) {
       messageApi.error(problem(err, "Thêm học sinh thất bại"));
@@ -46,8 +47,11 @@ export default function AddStudentPage() {
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
         Tiếp nhận học sinh
       </h2>
-      <Card style={{ maxWidth: 820, margin: "0 auto" }}>
-        <Form form={form} layout="vertical" size="small" onFinish={onFinish} initialValues={{ admittedOn: dayjs() }} requiredMark>
+      <Card className="sms-student-form-card">
+        <div className="sms-student-form-import">
+          <Link to="/students/import">Nhập hồ sơ học sinh từ Excel</Link>
+        </div>
+        <Form form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} initialValues={{ admittedOn: dayjs() }} requiredMark>
           <Form.Item
             label="Họ và tên"
             name="name"
@@ -57,7 +61,7 @@ export default function AddStudentPage() {
           </Form.Item>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item
                 label="Ngày sinh"
                 name="dob"
@@ -70,7 +74,7 @@ export default function AddStudentPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item
                 label="Giới tính"
                 name="gender"
@@ -87,8 +91,8 @@ export default function AddStudentPage() {
             </Col>
           </Row>
 
-          <Form.Item label="Ngày tiếp nhận" name="admittedOn" rules={[{ required: true, message: "Chọn ngày tiếp nhận" }]} extra="Học kỳ tiếp nhận được xác định theo ngày này.">
-            <DatePicker format="DD/MM/YYYY" disabledDate={(date) => date.isAfter(dayjs(), "day")} />
+          <Form.Item className="sms-student-form-short" label="Ngày tiếp nhận" name="admittedOn" rules={[{ required: true, message: "Chọn ngày tiếp nhận" }]} extra="Ngày tiếp nhận phải thuộc một học kỳ đang mở.">
+            <DatePicker format="DD/MM/YYYY" placeholder="dd/mm/yyyy" disabledDate={(date) => date.isAfter(dayjs(), "day")} />
           </Form.Item>
 
           <Form.Item
@@ -110,13 +114,11 @@ export default function AddStudentPage() {
             <Input placeholder="Nhập địa chỉ" />
           </Form.Item>
 
-          <Form.Item style={{ marginBottom: 0, textAlign: "center" }}>
-            <Button type="primary" htmlType="submit" loading={loading}>
-              Lưu
-            </Button>
-            <Button style={{ marginLeft: 12 }} onClick={() => form.resetFields()}>
-              Huỷ bỏ
-            </Button>
+          <Form.Item className="sms-student-form-actions">
+            <div>
+              <Button onClick={() => form.resetFields()}>Hủy bỏ</Button>
+              <Button type="primary" htmlType="submit" loading={loading}>Lưu</Button>
+            </div>
           </Form.Item>
         </Form>
       </Card>

@@ -1,6 +1,8 @@
 package com.example.smsbe.workflow;
 
 import com.example.smsbe.response.ResponseWrapper;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,6 +47,11 @@ public class WorkflowController {
     public ResponseWrapper<?> draft(@PathVariable int id,@RequestBody AcademicWorkflow.ScoreEdits body) {
         grades.draft(id,body);
         return ok(null);
+    }
+
+    @ExceptionHandler(AcademicWorkflow.DraftValidationException.class)
+    ResponseEntity<Map<String, Object>> invalidDraft(AcademicWorkflow.DraftValidationException error) {
+        return ResponseEntity.badRequest().body(Map.of("statusCode", 400, "message", error.getMessage(), "issues", error.issues()));
     }
 
     @PostMapping("/columns/{id}/lock")

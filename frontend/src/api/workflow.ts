@@ -31,10 +31,19 @@ export interface GradeColumn {
   columnNo: number;
   assessedOn: string;
   lockedAt: string | null;
+  eligibleStudentIds: number[];
   entries: Entry[];
 }
-export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode"> { subjectAverage: number | null }
-export interface Gradebook { students: GradebookStudent[]; columns: GradeColumn[] }
+export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode" | "studentCode"> { subjectAverage: number | null }
+export interface Gradebook {
+  students: GradebookStudent[];
+  columns: GradeColumn[];
+  gradeEntryDeadline: string | null;
+  deadlineReached: boolean;
+  entryClosed: boolean;
+  entryOpen: boolean;
+  gradeDeadlineRemainingMs: number;
+}
 export interface GradeScope { classTermId: number; semesterSubjectId: number }
 export interface GradeChangeRequest {
   id: number;
@@ -45,7 +54,7 @@ export interface GradeChangeRequest {
   className: string;
   requestedBy: string;
   reviewedBy: string | null;
-  currentScore: number;
+  currentScore: number | null;
   proposedScore: number;
   status: "PENDING" | "APPROVED" | "REJECTED";
   reason: string;
@@ -57,7 +66,7 @@ export interface ChangeHistory {
   id: number;
   requestId: number;
   studentName?: string;
-  oldScore: number;
+  oldScore: number | null;
   newScore: number;
   changedAt?: string;
   appliedAt?: string;

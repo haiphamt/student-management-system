@@ -1,147 +1,262 @@
-import { Layout } from "antd";
-import type { ReactNode } from "react";
+import { Avatar, Drawer, Dropdown, Layout, Tooltip, type MenuProps } from "antd";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  UserOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  FormOutlined,
-  CalendarOutlined,
-  UnorderedListOutlined,
-  FileTextOutlined,
-  BarChartOutlined,
-  PieChartOutlined,
-  SettingOutlined,
-  IdcardOutlined,
-  TeamOutlined,
-  FileOutlined,
-  CheckCircleOutlined,
-  LogoutOutlined,
-  SafetyCertificateOutlined,
-  SolutionOutlined,
+  AppstoreOutlined,
   AuditOutlined,
+  BarChartOutlined,
+  CalendarOutlined,
+  CheckCircleOutlined,
+  CloseOutlined,
+  FileOutlined,
+  FileTextOutlined,
+  FormOutlined,
+  IdcardOutlined,
+  LineChartOutlined,
+  LogoutOutlined,
+  MenuOutlined,
+  OrderedListOutlined,
+  PieChartOutlined,
+  PlusOutlined,
   ProfileOutlined,
+  ReadOutlined,
+  RightOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  SolutionOutlined,
+  TeamOutlined,
   UploadOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { canOpen, type AppPath } from "../auth/access";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { canOpen, firstPath, roleLabel, type AppPath } from "../auth/access";
 import { useSession } from "../auth/context";
+import "./AppLayout.css";
 
-const { Sider, Content } = Layout;
+const { Content } = Layout;
 
-type Entry =
-  | { kind: "header"; icon: ReactNode; label: string }
-  | { kind: "item"; icon: ReactNode; label: string; path: AppPath; child?: boolean };
+function useMediaQuery(query: string) {
+  return useSyncExternalStore(
+    useCallback((notify: () => void) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", notify);
+      return () => media.removeEventListener("change", notify);
+    }, [query]),
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
 
-const entries: Entry[] = [
-  { kind: "header", icon: <UserOutlined />, label: "Quản lý học sinh" },
-  { kind: "item", icon: <TeamOutlined />, label: "Danh sách học sinh", path: "/students", child: true },
-  { kind: "item", icon: <PlusOutlined />, label: "Thêm học sinh", path: "/students/add", child: true },
-  { kind: "item", icon: <SearchOutlined />, label: "Tra cứu học sinh", path: "/students/search", child: true },
-  { kind: "item", icon: <FormOutlined />, label: "Sửa học sinh", path: "/students/edit", child: true },
-  { kind: "item", icon: <CalendarOutlined />, label: "Quản lý năm học", path: "/school-years" },
-  { kind: "item", icon: <TeamOutlined />, label: "Danh sách lớp", path: "/classes" },
-  { kind: "item", icon: <UnorderedListOutlined />, label: "Lập danh sách lớp", path: "/class-list" },
-  { kind: "item", icon: <SolutionOutlined />, label: "Phân công giảng dạy", path: "/teaching" },
-  { kind: "item", icon: <FileTextOutlined />, label: "Bảng điểm môn học", path: "/transcript" },
-  { kind: "item", icon: <AuditOutlined />, label: "Đề nghị sửa điểm", path: "/grade-requests" },
-  { kind: "header", icon: <BarChartOutlined />, label: "Báo cáo tổng kết" },
-  { kind: "item", icon: <PieChartOutlined />, label: "Tổng kết môn", path: "/summary/subject", child: true },
-  { kind: "item", icon: <BarChartOutlined />, label: "Tổng kết học kỳ", path: "/summary/term", child: true },
-  { kind: "item", icon: <ProfileOutlined />, label: "Hồ sơ và điểm của tôi", path: "/me" },
-  { kind: "header", icon: <SettingOutlined />, label: "Cài đặt" },
-  { kind: "item", icon: <IdcardOutlined />, label: "Quy định học sinh", path: "/config/student-rules", child: true },
-  { kind: "item", icon: <TeamOutlined />, label: "Quy định lớp", path: "/config/class-rules", child: true },
-  { kind: "item", icon: <FileOutlined />, label: "Quy định môn", path: "/config/subject-rules", child: true },
-  { kind: "item", icon: <FileTextOutlined />, label: "Loại kiểm tra", path: "/config/score-types", child: true },
-  { kind: "item", icon: <CheckCircleOutlined />, label: "Điểm đạt", path: "/config/pass-score", child: true },
-  { kind: "header", icon: <SafetyCertificateOutlined />, label: "Quản trị" },
-  { kind: "item", icon: <UserOutlined />, label: "Tài khoản", path: "/accounts", child: true },
-  { kind: "item", icon: <SafetyCertificateOutlined />, label: "Quyền theo vai trò", path: "/roles", child: true },
-  { kind: "item", icon: <UploadOutlined />, label: "Nhập dữ liệu Excel", path: "/import-data", child: true },
+type NavigationItem = { icon: ReactNode; label: string; path: AppPath };
+type NavigationGroup = { icon: ReactNode; label: string; id: string; items: NavigationItem[] };
+
+const navigation: (NavigationItem | NavigationGroup)[] = [
+  {
+    id: "students", icon: <UserOutlined aria-hidden="true" />, label: "Học sinh",
+    items: [
+      { icon: <TeamOutlined aria-hidden="true" />, label: "Danh sách học sinh", path: "/students" },
+      { icon: <PlusOutlined aria-hidden="true" />, label: "Thêm học sinh", path: "/students/add" },
+      { icon: <UploadOutlined aria-hidden="true" />, label: "Nhập hồ sơ học sinh từ Excel", path: "/students/import" },
+      { icon: <SearchOutlined aria-hidden="true" />, label: "Tra cứu học sinh", path: "/students/search" },
+      { icon: <FormOutlined aria-hidden="true" />, label: "Sửa học sinh", path: "/students/edit" },
+    ],
+  },
+  { icon: <CalendarOutlined aria-hidden="true" />, label: "Quản lý năm học", path: "/school-years" },
+  {
+    id: "classes", icon: <ReadOutlined aria-hidden="true" />, label: "Lớp học",
+    items: [
+      { icon: <AppstoreOutlined aria-hidden="true" />, label: "Danh sách lớp", path: "/classes" },
+      { icon: <OrderedListOutlined aria-hidden="true" />, label: "Lập danh sách lớp", path: "/class-list" },
+      { icon: <SolutionOutlined aria-hidden="true" />, label: "Phân công giảng dạy", path: "/teaching" },
+    ],
+  },
+  {
+    id: "grades", icon: <ProfileOutlined aria-hidden="true" />, label: "Điểm số",
+    items: [
+      { icon: <FileTextOutlined aria-hidden="true" />, label: "Bảng điểm môn học", path: "/transcript" },
+      { icon: <AuditOutlined aria-hidden="true" />, label: "Đề nghị sửa điểm", path: "/grade-requests" },
+    ],
+  },
+  {
+    id: "reports", icon: <BarChartOutlined aria-hidden="true" />, label: "Báo cáo",
+    items: [
+      { icon: <PieChartOutlined aria-hidden="true" />, label: "Tổng kết môn học", path: "/summary/subject" },
+      { icon: <LineChartOutlined aria-hidden="true" />, label: "Tổng kết học kỳ", path: "/summary/term" },
+    ],
+  },
+  { icon: <IdcardOutlined aria-hidden="true" />, label: "Hồ sơ và điểm của tôi", path: "/me" },
+  {
+    id: "settings", icon: <SettingOutlined aria-hidden="true" />, label: "Cài đặt",
+    items: [
+      { icon: <IdcardOutlined aria-hidden="true" />, label: "Quy định học sinh", path: "/config/student-rules" },
+      { icon: <AppstoreOutlined aria-hidden="true" />, label: "Quy định lớp", path: "/config/class-rules" },
+      { icon: <FileOutlined aria-hidden="true" />, label: "Quy định môn", path: "/config/subject-rules" },
+      { icon: <FileTextOutlined aria-hidden="true" />, label: "Loại kiểm tra", path: "/config/score-types" },
+      { icon: <CheckCircleOutlined aria-hidden="true" />, label: "Điểm đạt", path: "/config/pass-score" },
+    ],
+  },
 ];
 
-export default function AppLayout() {
+const adminNavigation: (NavigationItem | NavigationGroup)[] = [
+  { icon: <UserOutlined aria-hidden="true" />, label: "Tài khoản", path: "/admin/accounts" },
+  { icon: <SafetyCertificateOutlined aria-hidden="true" />, label: "Quyền theo vai trò", path: "/admin/roles" },
+  { icon: <UploadOutlined aria-hidden="true" />, label: "Nhập dữ liệu tổng hợp", path: "/admin/import-data" },
+  {
+    id: "admin-settings", icon: <SettingOutlined aria-hidden="true" />, label: "Cấu hình quy định",
+    items: [
+      { icon: <IdcardOutlined aria-hidden="true" />, label: "Quy định học sinh", path: "/admin/config/student-rules" },
+      { icon: <AppstoreOutlined aria-hidden="true" />, label: "Quy định lớp", path: "/admin/config/class-rules" },
+      { icon: <FileOutlined aria-hidden="true" />, label: "Quy định môn", path: "/admin/config/subject-rules" },
+      { icon: <FileTextOutlined aria-hidden="true" />, label: "Loại kiểm tra", path: "/admin/config/score-types" },
+      { icon: <CheckCircleOutlined aria-hidden="true" />, label: "Điểm đạt", path: "/admin/config/pass-score" },
+    ],
+  },
+];
+
+export default function AppLayout({ admin = false }: { admin?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { actor, end } = useSession();
-
-  const visible = entries.filter((entry, index) => {
-    if (entry.kind === "item") return canOpen(actor, entry.path);
-    for (const child of entries.slice(index + 1)) {
-      if (child.kind === "header" || !child.child) break;
-      if (canOpen(actor, child.path)) return true;
-    }
-    return false;
-  });
+  const [groups, setGroups] = useState<Record<string, { open: boolean; locationKey: string }>>({});
+  const [compactPreference, setCompactPreference] = useState<boolean>();
+  const [drawerAt, setDrawerAt] = useState<string>();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const isNarrow = useMediaQuery("(max-width: 767px), (max-width: 1024px) and (orientation: portrait)");
+  const preferCompact = useMediaQuery("(max-width: 1279px)");
+  const compact = !isNarrow && (compactPreference ?? preferCompact);
+  const drawerOpen = isNarrow && drawerAt === location.key;
+  const closeDrawer = () => setDrawerAt(undefined);
+  const navLabel = admin ? "Điều hướng quản trị" : "Điều hướng chính";
 
   const logout = () => {
     end();
     navigate("/auth/login", { replace: true });
   };
 
+  if (!actor) return null;
+
+  const names = actor.displayName.trim().split(/\s+/);
+  const initials = (names.length > 1 ? names[0][0] + names[names.length - 1][0] : names[0].slice(0, 1))
+    .toLocaleUpperCase("vi");
+  const accountItems: MenuProps["items"] = [
+    {
+      key: "identity",
+      type: "group",
+      label: (
+        <div className="sms-account-identity">
+          <Avatar size={48} className="sms-account-avatar" aria-hidden="true">{initials}</Avatar>
+          <div className="sms-account-details">
+            <span className="sms-account-role">{roleLabel[actor.role] ?? actor.role}</span>
+            <strong>{actor.displayName}</strong>
+            <span>{actor.username}</span>
+          </div>
+        </div>
+      ),
+    },
+    { type: "divider" },
+    ...(canOpen(actor, "/me") ? [{
+      key: "profile",
+      icon: <IdcardOutlined aria-hidden="true" />,
+      label: <Link to="/me">Hồ sơ và điểm của tôi</Link>,
+    }] : []),
+    { key: "logout", icon: <LogoutOutlined aria-hidden="true" />, label: "Đăng xuất" },
+  ];
+
+  const renderLink = (item: NavigationItem) => (
+    <li key={item.path}>
+      <Tooltip title={compact ? item.label : null} placement="right" trigger={["hover", "focus"]}>
+        <NavLink className="sms-nav-row" aria-label={item.label} to={item.path} end onClick={closeDrawer}>
+          {item.icon}
+          <span className="sms-nav-label">{item.label}</span>
+        </NavLink>
+      </Tooltip>
+    </li>
+  );
+
+  const menu = (
+    <nav id="sms-navigation" className="sms-menu" aria-label={navLabel}>
+      <ul className="sms-menu-list">
+        {(admin ? adminNavigation : navigation).map((entry) => {
+          if ("path" in entry) return canOpen(actor, entry.path) ? renderLink(entry) : null;
+
+          const items = entry.items.filter((item) => canOpen(actor, item.path));
+          if (!items.length) return null;
+
+          const active = items.some((item) => item.path === location.pathname);
+          const preference = groups[entry.id];
+          const open = preference?.locationKey === location.key
+            ? preference.open
+            : active || preference?.open === true;
+          const groupId = `sms-nav-${entry.id}`;
+          return (
+            <li key={entry.id}>
+              <Tooltip title={compact ? entry.label : null} placement="right" trigger={["hover", "focus"]}>
+                <button type="button" className="sms-nav-row sms-nav-group" data-active={active}
+                  aria-label={entry.label} aria-expanded={open} aria-controls={groupId}
+                  onClick={() => setGroups((current) => ({
+                    ...current,
+                    [entry.id]: { open: !open, locationKey: location.key },
+                  }))}>
+                  {entry.icon}
+                  <span className="sms-nav-label">{entry.label}</span>
+                  <RightOutlined aria-hidden="true" className="sms-nav-arrow" />
+                </button>
+              </Tooltip>
+              <ul className="sms-menu-list sms-submenu" id={groupId} hidden={!open}>
+                {items.map(renderLink)}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+
   return (
-    <Layout style={{ height: "100vh", overflow: "hidden" }}>
-      <style>{`
-        .sms-sider { height: 100dvh;
-          background: #fff; border-right: 1px solid #f0f0f0; overflow: hidden; }
-        .sms-sider .ant-layout-sider-children { height: 100%; display: flex; flex-direction: column; }
-        .sms-logo { padding: 14px 20px; font-size: 17px; font-weight: 700; color: #1f1f1f; }
-        .sms-menu { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 4px; }
-        .sms-header { display: flex; align-items: center; gap: 10px; padding: 7px 20px;
-          color: #1f1f1f; font-weight: 600; font-size: 14px; margin-top: 4px; }
-        .sms-item { display: flex; align-items: center; gap: 10px; margin: 2px 12px; padding: 6px 12px;
-          border-radius: 8px; color: #1f1f1f; font-size: 14px; cursor: pointer; transition: background .15s; }
-        .sms-item.child { padding-left: 30px; }
-        .sms-item:hover { background: rgba(0,0,0,0.04); }
-        .sms-item.active { background: #1677ff; color: #fff; }
-        .sms-item .anticon, .sms-header .anticon { font-size: 16px; flex: 0 0 16px; }
-        .sms-logout { display: flex; align-items: center; justify-content: center; gap: 8px;
-          padding: 10px; color: #595959; cursor: pointer; background: transparent; border: 0; font: inherit; }
-        .sms-logout:hover { color: rgba(0,0,0,0.85); }
-        @media (max-width: 720px) {
-          .sms-sider.ant-layout-sider { flex-basis: 54px !important; width: 54px !important; min-width: 54px !important; max-width: 54px !important; }
-          .sms-logo, .sms-header, .sms-item span:not(.anticon), .sms-logout span:not(.anticon) { display: none; }
-          .sms-item, .sms-item.child { justify-content: center; margin: 4px; padding: 10px; }
-        }
-      `}</style>
-      <Sider theme="light" width={240} className="sms-sider">
-        <div className="sms-logo">Quản lý học sinh</div>
-        <nav className="sms-menu" aria-label="Điều hướng chính">
-          {visible.map((e, i) =>
-            e.kind === "header" ? (
-              <div className="sms-header" key={`h-${i}`}>
-                {e.icon}
-                <span>{e.label}</span>
-              </div>
-            ) : (
-              <Link
-                key={e.path}
-                to={e.path}
-                title={e.label}
-                aria-label={e.label}
-                aria-current={location.pathname === e.path ? "page" : undefined}
-                className={
-                  "sms-item" +
-                  (e.child ? " child" : "") +
-                  (location.pathname === e.path ? " active" : "")
-                }
-              >
-                {e.icon}
-                <span>{e.label}</span>
-              </Link>
-            )
-          )}
-        </nav>
-        <button className="sms-logout" type="button" aria-label="Đăng xuất" onClick={logout}>
-          <LogoutOutlined />
-          <span>Đăng xuất</span>
-        </button>
-      </Sider>
-      <Layout style={{ background: "#f0f2f5", height: "100vh" }}>
-        <Content style={{ padding: 12, overflow: "auto" }}>
+    <Layout className="sms-shell">
+      <header className="sms-topbar print-hide">
+        <div className="sms-brand">
+          <button className="sms-menu-toggle" type="button"
+            aria-label={isNarrow ? (drawerOpen ? "Đóng menu" : "Mở menu") : (compact ? "Mở rộng menu" : "Thu gọn menu")}
+            aria-expanded={isNarrow ? drawerOpen : !compact}
+            aria-controls={!isNarrow || drawerOpen ? "sms-navigation" : undefined}
+            onClick={() => isNarrow
+              ? setDrawerAt(drawerOpen ? undefined : location.key)
+              : setCompactPreference(!compact)}>
+            {drawerOpen ? <CloseOutlined aria-hidden="true" /> : <MenuOutlined aria-hidden="true" />}
+          </button>
+          <Link to={firstPath(actor) ?? "/"} className="sms-home-link"
+            aria-label="Quản lý học sinh, về trang chủ" onClick={closeDrawer}>
+            Quản lý học sinh
+          </Link>
+        </div>
+        <Dropdown trigger={["click"]} placement="bottomRight" open={accountOpen} onOpenChange={setAccountOpen}
+          autoFocus rootClassName="sms-account-popup print-hide"
+          menu={{ items: accountItems, onClick: ({ key }) => {
+            setAccountOpen(false);
+            if (key === "logout") logout();
+          } }}>
+          <button className="sms-account-toggle" type="button" aria-label="Menu tài khoản"
+            aria-haspopup="menu" aria-expanded={accountOpen}>
+            <Avatar size={36} style={{ fontSize: 15 }} className="sms-account-avatar" aria-hidden="true">{initials}</Avatar>
+          </button>
+        </Dropdown>
+      </header>
+      <div className="sms-frame">
+        {isNarrow ? (
+          <Drawer title={navLabel} placement="left" size="min(292px, 88vw)" open={drawerOpen}
+            onClose={closeDrawer} rootClassName="sms-mobile-drawer print-hide" styles={{ body: { padding: 0 } }}>
+            {menu}
+          </Drawer>
+        ) : (
+          <aside className="sms-sider print-hide" data-compact={compact}>
+            {menu}
+          </aside>
+        )}
+        <Content className="sms-content">
           <Outlet />
         </Content>
-      </Layout>
+      </div>
     </Layout>
   );
 }

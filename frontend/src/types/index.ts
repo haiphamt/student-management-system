@@ -21,6 +21,7 @@ export interface PageWrapper<T> {
 export interface Student {
   id: number;
   sourceCode?: string | null;
+  studentCode?: string | null;
   name: string;
   gender: Gender;
   dob: string; // ISO date
@@ -72,6 +73,7 @@ export interface Semester {
   termPassScore: number;
   scoreScale: number;
   subjectFormula: "WEIGHTED_PER_SCORE" | "WEIGHTED_PER_TYPE";
+  gradeEntryDeadline: string | null;
 }
 
 export interface ClassDetail {
@@ -98,6 +100,7 @@ export interface ScoreType {
   id: number;
   type: string;
   weight: number;
+  referenced: boolean;
 }
 
 export interface Score {
@@ -119,6 +122,10 @@ export interface TranscriptSummary {
 }
 
 // Display helpers for the Vietnamese UI.
+export function displayStudentCode({ id, studentCode }: Pick<Student, "id" | "studentCode">): string {
+  return studentCode ?? `HS${String(id).padStart(6, "0")}`;
+}
+
 export const GENDER_LABEL: Record<Gender, string> = { F: "Nữ", M: "Nam" };
 export const STATUS_LABEL: Record<Status, string> = {
   ACTIVE: "Đang hoạt động",

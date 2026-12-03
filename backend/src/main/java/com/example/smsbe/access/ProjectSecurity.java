@@ -49,7 +49,7 @@ public class ProjectSecurity {
                     response.getWriter().write("{\"statusCode\":401,\"message\":\"Vui lòng đăng nhập.\"}");
                 }))
                 .authorizeHttpRequests(r -> r.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/v1/auth/login", "/v1/auth" + IdentityController.INITIAL_PASSWORD_PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, "/health").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                         .anyRequest().authenticated())
@@ -64,6 +64,7 @@ public class ProjectSecurity {
         config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        config.setExposedHeaders(List.of("X-Created", "X-Activated", "X-Skipped"));
         var src = new UrlBasedCorsConfigurationSource();
         src.registerCorsConfiguration("/**", config);
         return src;
@@ -86,7 +87,7 @@ public class ProjectSecurity {
                 try {
                     var claims = jwt.extractClaim(header.substring(7), c -> c);
                     Integer id = claims.get("uid", Integer.class);
-                    access.credentials(claims.getSubject()).filter(c -> id != null && c.actor().id() == id)
+                    access.credentials(claims.getSubject()).filter(c -> id != null && c.actor().id() == id && !c.mustChangePassword())
                             .map(access::permissions).ifPresent(actor -> SecurityContextHolder.getContext()
                                     .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(actor, null,
                                             actor.permissions().stream().map(SimpleGrantedAuthority::new).toList())));

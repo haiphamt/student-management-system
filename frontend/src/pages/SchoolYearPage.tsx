@@ -109,14 +109,14 @@ export default function SchoolYearPage() {
         </Space>,
       }))} /> },
     ]} />}
-    <Modal title={yearDialog ? "Sửa năm học" : "Thêm năm học"} forceRender open={yearDialog !== undefined} onOk={() => yearForm.submit()} onCancel={() => setYearDialog(undefined)} confirmLoading={busy} okText="Lưu" cancelText="Hủy">
-      <Form form={yearForm} layout="vertical" onFinish={saveYear}>
+    <Modal className="sms-form-dialog" title={yearDialog ? "Sửa năm học" : "Thêm năm học"} forceRender open={yearDialog !== undefined} onOk={() => yearForm.submit()} onCancel={() => setYearDialog(undefined)} confirmLoading={busy} okText="Lưu" cancelText="Hủy">
+      <Form form={yearForm} layout="vertical" size="large" onFinish={saveYear}>
         <Form.Item label="Năm học" name="year" rules={[{ required: true, message: "Chọn năm học" }]}><Select options={yearOptions} /></Form.Item>
         <Form.Item name="current" valuePropName="checked"><Checkbox>Năm học hiện tại</Checkbox></Form.Item>
       </Form>
     </Modal>
-    <Modal title={classDialog?.row ? "Chỉnh sửa lớp" : "Thêm lớp"} forceRender open={Boolean(classDialog)} onOk={() => classForm.submit()} onCancel={() => setClassDialog(undefined)} confirmLoading={busy} okText="Lưu" cancelText="Hủy">
-      <Form form={classForm} layout="vertical" onFinish={saveClass}>
+    <Modal className="sms-form-dialog" title={classDialog?.row ? "Chỉnh sửa lớp" : "Thêm lớp"} forceRender open={Boolean(classDialog)} onOk={() => classForm.submit()} onCancel={() => setClassDialog(undefined)} confirmLoading={busy} okText="Lưu" cancelText="Hủy">
+      <Form form={classForm} layout="vertical" size="large" onFinish={saveClass}>
         <Form.Item label="Tên lớp" name="name" rules={[{ required: true, whitespace: true, message: "Nhập tên lớp" }]}><Input maxLength={120} /></Form.Item>
       </Form>
     </Modal>
