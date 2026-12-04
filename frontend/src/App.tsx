@@ -16,7 +16,10 @@ import ClassesPage from "./pages/ClassesPage";
 import GradeBookPage from "./pages/GradeBookPage";
 import GradeRequestsPage from "./pages/GradeRequestsPage";
 import ReportPage from "./pages/ReportPage";
+import AnnualReportPage from "./pages/AnnualReportPage";
+import StudentResultSlipPage from "./pages/StudentResultSlipPage";
 import TeachingPage from "./pages/TeachingPage";
+import HomeroomPage from "./pages/HomeroomPage";
 import PersonalPage from "./pages/PersonalPage";
 import AccountsPage from "./pages/AccountsPage";
 import RolesPage from "./pages/RolesPage";
@@ -37,11 +40,16 @@ const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
   "/class-list": <ClassListPage />,
   "/classes": <ClassesPage />,
   "/teaching": <TeachingPage />,
+  "/homeroom": <HomeroomPage key="homeroom" />,
   "/transcript": <GradeBookPage />,
   "/grade-requests": <GradeRequestsPage />,
   "/summary/subject": <ReportPage key="subject" bySubject />,
   "/summary/term": <ReportPage key="term" bySubject={false} />,
+  "/summary/year": <AnnualReportPage />,
+  "/summary/year-assessment": <HomeroomPage key="year-assessment" annual />,
+  "/summary/student": <StudentResultSlipPage key="staff" />,
   "/me": <PersonalPage />,
+  "/me/results": <StudentResultSlipPage key="self" self />,
   "/config/student-rules": <StudentRulesPage />,
   "/config/class-rules": <ClassRulesPage />,
   "/config/subject-rules": <SubjectRulesPage />,

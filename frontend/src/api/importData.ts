@@ -1,5 +1,5 @@
 import client from "./client";
-import { create } from "./requests";
+import { create, downloadWorkbook } from "./requests";
 
 export interface ImportIssue {
   sheet: string;
@@ -24,12 +24,5 @@ export function importWorkbook(action: "preview" | "commit", file: File, student
 
 export async function downloadStudentTemplate() {
   const { data } = await client.get<Blob>("/v1/student/import/template", { responseType: "blob" });
-  const url = URL.createObjectURL(data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "Mau_nhap_ho_so_hoc_sinh.xlsx";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadWorkbook(data, "Mau_nhap_ho_so_hoc_sinh.xlsx");
 }

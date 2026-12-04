@@ -1,4 +1,5 @@
 import { Alert, Descriptions, Select, Space, Spin, Table } from "antd";
+import { Link } from "react-router-dom";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { getPersonalGrades, type PersonalGrade } from "../api/workflow";
@@ -28,6 +29,7 @@ export default function PersonalPage() {
       <Space wrap style={{ marginBottom: 12 }}>
         <Select aria-label="Năm học" placeholder="Tất cả năm học" allowClear value={year} onChange={setYear} style={{ minWidth: 155 }} options={[...new Set(grades?.map((g) => g.year) ?? [])].map((y) => ({ value: y, label: y }))} />
         <Select aria-label="Học kỳ" placeholder="Tất cả học kỳ" allowClear value={term} onChange={setTerm} style={{ minWidth: 150 }} options={[1, 2].map((n) => ({ value: n, label: `Học kỳ ${n}` }))} />
+        <Link to="/me/results">Xem phiếu kết quả học tập</Link>
       </Space>
       <Table<PersonalGrade> rowKey={(row) => `${row.year}-${row.term}-${row.subjectName}-${row.scoreType}-${row.columnNo}`} size="small" dataSource={(grades ?? []).filter((g) => (!year || g.year === year) && (term == null || g.term === term))} scroll={{ x: "max-content" }} pagination={{ pageSize: 15 }} locale={{ emptyText: "Chưa có điểm đã công bố" }} columns={[
         { title: "Năm học", dataIndex: "year" }, { title: "Học kỳ", dataIndex: "term" }, { title: "Môn học", dataIndex: "subjectName" },

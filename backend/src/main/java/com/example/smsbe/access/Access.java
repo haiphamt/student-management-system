@@ -19,7 +19,7 @@ public class Access {
     public static final String UNCONFIGURED_PASSWORD = "!UNCONFIGURED";
     private static final Set<String> ADMIN_PERMISSIONS = Set.of("USER_MANAGE", "ROLE_MANAGE", "CONFIG_VIEW", "CONFIG_WRITE");
     private static final Set<String> TEACHER_PERMISSIONS = Set.of("SCHOOL_VIEW", "ROSTER_VIEW", "CONFIG_VIEW",
-            "TEACHING_VIEW", "GRADE_VIEW", "GRADE_WRITE", "GRADE_LOCK", "GRADE_REQUEST");
+            "TEACHING_VIEW", "GRADE_VIEW", "GRADE_WRITE", "GRADE_LOCK", "GRADE_REQUEST", "HOMEROOM_VIEW");
 
     public record Actor(int id, String username, String displayName, String role, Integer studentId,
                         Set<String> permissions) {}

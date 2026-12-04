@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { addColumn, getGradebook, getHistory, getWorkflow, lockColumn, saveEntries, semesterLabel, submitRequest, type GradebookStudent, type GradeColumn } from "../api/workflow";
 import { problem } from "../api/requests";
+import { exportGradeExcel } from "../api/gradeExcel";
 import { can } from "../auth/access";
 import { useSession } from "../auth/context";
 import PageCard from "../components/PageCard";
 import StatusNotice from "../components/StatusNotice";
 import { useRemote } from "../components/useRemote";
 import { displayStudentCode } from "../types";
+import GradeExcelDialog from "./GradeExcelDialog";
 import "./GradeBookPage.css";
 
 const gradeFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
@@ -52,6 +54,8 @@ export default function GradeBookPage() {
   const [working, setWorking] = useState(false);
   const [newColumn, setNewColumn] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [request, setRequest] = useState<{ column: GradeColumn; student: GradebookStudent; score: number | null }>();
   const [columnForm] = Form.useForm<ColumnForm>();
   const [requestForm] = Form.useForm<RequestForm>();
@@ -80,6 +84,9 @@ export default function GradeBookPage() {
   const entryClosed = book.value?.entryClosed;
   const deadlineRemaining = book.value?.gradeDeadlineRemainingMs;
   const openForEntry = book.value?.entryOpen ?? false;
+  const excelScope = classTerm != null && subject != null ? { classTermId: classTerm, semesterSubjectId: subject } : undefined;
+  const manualDrafts = Object.keys(drafts).length > 0;
+  const canImportExcel = openForEntry && book.value?.columns.some((column) => !column.lockedAt);
   const classes = catalog.value?.classes.filter((row) => row.semesterId === semester && (!teacher || assignments.some((a) => a.classTermId === row.id))) ?? [];
   const subjects = catalog.value?.subjects.filter((row) => row.semesterId === semester && (!teacher || assignments.some((a) => a.classTermId === classTerm && a.semesterSubjectId === row.id))) ?? [];
 
@@ -111,9 +118,22 @@ export default function GradeBookPage() {
 
   function select(next: GradeSelection) {
     setManualSelection(next);
+    setExcelOpen(false);
     setDrafts({});
     setPagination((old) => ({ ...old, current: 1 }));
     setFocusCell(undefined);
+  }
+
+  async function exportExcel() {
+    if (!excelScope || exporting) return;
+    setExporting(true);
+    try {
+      await exportGradeExcel(excelScope);
+    } catch (error) {
+      notifications.error(error instanceof Error ? error.message : "Không xuất được bảng điểm Excel.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   function showScoreErrors(columnId: number, studentIds: number[]) {
@@ -202,7 +222,15 @@ export default function GradeBookPage() {
     {hasSelection && <Space wrap style={{ marginBottom: 12 }}>
       {write && <Button type="primary" disabled={!openForEntry || working} onClick={() => { columnForm.resetFields(); setNewColumn(true); }}>Thêm cột điểm</Button>}
       <Button onClick={() => setHistoryOpen(true)}>Lịch sử sửa điểm</Button>
+      {write && <Button disabled={!canImportExcel || manualDrafts || working} onClick={() => setExcelOpen(true)}>Nhập Excel</Button>}
+      <Button disabled={!book.value || book.loading || working} loading={exporting} onClick={() => void exportExcel()}>Xuất Excel</Button>
     </Space>}
+    {manualDrafts && canImportExcel && <Typography.Paragraph type="secondary">Lưu các ô điểm đang nhập trước khi nhập Excel.</Typography.Paragraph>}
+    {excelOpen && excelScope && <GradeExcelDialog scope={excelScope} onClose={() => setExcelOpen(false)} onSaved={(count) => {
+      setExcelOpen(false);
+      setRevision((current) => current + 1);
+      notifications.success(`Đã lưu nháp ${count} ô điểm từ Excel`);
+    }} />}
     {!hasSelection && !catalog.loading && !catalog.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={noAssignments ? <>
         <strong>Bạn chưa được phân công giảng dạy</strong><br />

@@ -239,7 +239,7 @@ public class AcademicReports {
                 (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2)),semesterId,subjectId,subjectId);
     }
 
-    private static LocalDateTime asOf(Semester semester, LocalDateTime now) {
+    static LocalDateTime asOf(Semester semester, LocalDateTime now) {
         LocalDateTime end=semester.ends().plusDays(1).atStartOfDay().minus(1,ChronoUnit.MICROS);
         return now.isBefore(end)?now:end;
     }

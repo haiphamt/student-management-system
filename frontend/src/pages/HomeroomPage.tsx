@@ -1,0 +1,265 @@
+import { Alert, Button, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tabs, Tag, message } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import dayjs from "dayjs";
+import { useCallback, useState } from "react";
+import { create, problem, read, update } from "../api/requests";
+import { can } from "../auth/access";
+import { useSession } from "../auth/context";
+import PageCard from "../components/PageCard";
+import StatusNotice from "../components/StatusNotice";
+import { useRemote } from "../components/useRemote";
+import PromotionDialog from "./PromotionDialog";
+
+interface Classroom {
+  id: number; yearId: number; year: string; term: number; name: string;
+  teacherId: number | null; teacherName: string | null; startDate: string; endDate: string; homeroom: boolean;
+}
+interface Catalog { classes: Classroom[]; teachers: { id: number; name: string }[] }
+interface Pupil { id: number; code: string; name: string; value: string | null; comment: string | null }
+interface Entry { studentId: number; value?: string; comment?: string }
+interface Decision {
+  id: number; code: string; name: string; excused: number | null; unexcused: number | null;
+  conduct: string | null; learning: string | null; award: string | null; result: string; missing: string[];
+  needsConduct: boolean; retakes: { id: string; name: string; numerical: boolean }[];
+}
+interface Assessment { rows: Decision[]; closed: boolean; confirmed: boolean; confirmedAt: string | null }
+interface Recheck { conduct?: string; scores?: Record<string, number>; outcomes?: Record<string, string> }
+
+const path = "/v1/homeroom";
+const catalogLoad = () => read<Catalog>(path);
+const labels: Record<string, string> = {
+  PRESENT: "Có mặt", EXCUSED: "Nghỉ có phép", UNEXCUSED: "Nghỉ không phép",
+  GOOD: "Tốt", FAIR: "Khá", PASS: "Đạt", FAIL: "Chưa đạt", EXEMPT: "Miễn",
+  PROMOTED: "Được lên lớp", COMPLETED: "Hoàn thành chương trình", NOT_PROMOTED: "Không đủ điều kiện",
+  REVIEW: "Cần đánh giá lại", PENDING: "Thiếu dữ liệu",
+};
+const awards: Record<string, string> = { GOOD: "Học sinh Giỏi", EXCELLENT: "Học sinh Xuất sắc" };
+const schoolDateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
+const perPupil = [
+  { title: "MSHS", dataIndex: "code", width: 110 }, { title: "Họ và tên", dataIndex: "name", width: 200 },
+];
+const modes = {
+  attendance: { label: "Điểm danh", options: ["PRESENT", "EXCUSED", "UNEXCUSED"] },
+  conduct: { label: "Rèn luyện", options: ["GOOD", "FAIR", "PASS", "FAIL"] },
+  subjects: { label: "Môn đánh giá bằng nhận xét", options: ["PASS", "FAIL", "EXEMPT"] },
+} as const;
+type Mode = keyof typeof modes;
+
+export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
+  const { actor } = useSession();
+  const [selected, select] = useState<number>();
+  const [revision, refresh] = useState(0);
+  const catalog = useRemote(catalogLoad, "Không tải được danh mục lớp", revision);
+  const teacher = actor?.role === "TEACHER";
+  const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
+  const room = rooms.find((item) => item.id === selected);
+  return <PageCard title={annual ? "Đánh giá và xét cuối năm" : "Công tác chủ nhiệm"}>
+    {catalog.error && <Alert type="error" title={catalog.error} />}
+    <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+      <Col xs={24} md={15} lg={12}>
+        <label htmlFor="homeroom-class">{annual ? "Năm học và lớp học kỳ II" : "Năm học, học kỳ và lớp"}</label>
+        <Select id="homeroom-class" style={{ width: "100%" }} placeholder="Chọn lớp" loading={catalog.loading} value={selected}
+          showSearch optionFilterProp="label" onChange={select}
+          options={rooms.map((item) => ({ value: item.id, label: `${item.year} · Học kỳ ${item.term} · ${item.name}` }))} />
+      </Col>
+    </Row>
+    {!room && !catalog.loading && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={rooms.length ? "Chọn lớp để xem danh sách học sinh" : "Chưa có lớp trong phạm vi phụ trách"} />}
+    {room && (annual ? <AnnualReview key={room.id} room={room} confirm={can(actor, "YEAR_ASSESS_CONFIRM")}
+      promote={can(actor, "ROSTER_WRITE")} />
+      : <RoomDesk key={room.id} room={room} teachers={catalog.value?.teachers ?? []} teacher={teacher}
+        manage={can(actor, "TEACHING_WRITE")} rosterWrite={can(actor, "ROSTER_WRITE")} gradeWrite={can(actor, "GRADE_WRITE")}
+        onChange={() => refresh((previous) => previous + 1)} />)}
+  </PageCard>;
+}
+
+function RoomDesk({ room, teachers, teacher, manage, rosterWrite, gradeWrite, onChange }: {
+  room: Classroom; teachers: Catalog["teachers"]; teacher: boolean; manage: boolean;
+  rosterWrite: boolean; gradeWrite: boolean; onChange: () => void;
+}) {
+  const [assigned, setAssigned] = useState<number | null>(room.teacherId);
+  const [saving, setSaving] = useState(false);
+  const [messages, holder] = message.useMessage();
+  async function assign() {
+    setSaving(true);
+    try {
+      await update(`${path}/${room.id}/teacher`, { teacherId: assigned });
+      messages.success("Đã lưu phân công chủ nhiệm");
+      onChange();
+    } catch (error) { messages.error(problem(error, "Không lưu được phân công")); }
+    finally { setSaving(false); }
+  }
+  return <>
+    {holder}
+    {manage ? <Row gutter={[8, 8]} align="bottom" style={{ marginBottom: 8 }}>
+      <Col xs={24} sm={15} lg={10}><label htmlFor="homeroom-teacher">Giáo viên chủ nhiệm</label>
+        <Select id="homeroom-teacher" style={{ width: "100%" }} showSearch optionFilterProp="label" allowClear
+          placeholder="Chưa phân công" value={assigned ?? undefined} onChange={(value) => setAssigned(value ?? null)}
+          options={teachers.map((item) => ({ value: item.id, label: item.name }))} /></Col>
+      <Col><Button onClick={() => void assign()} loading={saving} disabled={assigned === room.teacherId}>Lưu phân công</Button></Col>
+    </Row> : <p>Giáo viên chủ nhiệm: {room.teacherName ?? "Chưa phân công"}</p>}
+    <Tabs destroyOnHidden items={([
+      ...(room.homeroom ? ["attendance", "conduct"] : []), "subjects",
+    ] as Mode[]).map((mode) => ({ key: mode, label: modes[mode].label,
+      children: <Register key={mode} room={room} mode={mode}
+        canEdit={mode === "subjects" ? (teacher ? gradeWrite : rosterWrite) : room.homeroom && (teacher || rosterWrite)} />,
+    }))} />
+  </>;
+}
+
+function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdit: boolean }) {
+  const today = dayjs();
+  const [day, setDay] = useState(today.isAfter(dayjs(room.endDate), "day") ? dayjs(room.endDate) : today);
+  const [subject, setSubject] = useState<number>();
+  const [saved, refresh] = useState(0);
+  const endpoint = `${path}/${room.id}/${mode}`;
+  const subjectLoad = useCallback(() => read<{ id: number; name: string }[]>(endpoint), [endpoint]);
+  const subjects = useRemote(mode === "subjects" ? subjectLoad : null, "Không tải được danh mục môn");
+  const date = day.format("YYYY-MM-DD");
+  const ready = mode !== "subjects" || subject != null;
+  const fullPath = mode === "subjects" ? `${endpoint}/${subject}` : endpoint;
+  const load = useCallback(() => read<Pupil[]>(fullPath, mode === "attendance" ? { date } : undefined), [fullPath, mode, date]);
+  const roster = useRemote(ready ? load : null, "Không tải được danh sách học sinh", saved);
+  return <>
+    {mode === "attendance" && <Space wrap style={{ marginBottom: 12 }}><label htmlFor="homeroom-date">Ngày điểm danh</label>
+      <DatePicker id="homeroom-date" value={day} allowClear={false} format="DD/MM/YYYY" onChange={(value) => setDay(value ?? today)}
+        disabledDate={(value) => value.isBefore(dayjs(room.startDate), "day") || value.isAfter(dayjs(room.endDate), "day") || value.isAfter(today, "day")} />
+    </Space>}
+    {mode === "subjects" && <Space wrap style={{ marginBottom: 12 }}><label htmlFor="homeroom-subject">Môn học</label>
+      <Select id="homeroom-subject" style={{ minWidth: 230 }} placeholder="Chọn môn" value={subject} onChange={setSubject}
+        loading={subjects.loading} options={subjects.value?.map((item) => ({ value: item.id, label: item.name }))} />
+    </Space>}
+    {(subjects.error || roster.error) && <Alert type="error" title={subjects.error ?? roster.error} />}
+    {ready && <RegisterTable key={`${date}/${subject}/${saved}`} roster={roster.value ?? []} loading={roster.loading} mode={mode}
+      canEdit={canEdit} save={async (rows) => {
+        await update(mode === "attendance" ? `${fullPath}?date=${date}` : fullPath, { rows });
+        refresh((previous) => previous + 1);
+      }} />}
+  </>;
+}
+
+function RegisterTable({ roster, loading, mode, canEdit, save }: {
+  roster: Pupil[]; loading: boolean; mode: Mode; canEdit: boolean; save: (rows: Entry[]) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<Record<number, Entry>>({});
+  const [saving, setSaving] = useState(false);
+  const [messages, holder] = message.useMessage();
+  const state = (pupil: Pupil) => draft[pupil.id] ?? { studentId: pupil.id, value: pupil.value ?? undefined, comment: pupil.comment ?? undefined };
+  const change = (pupil: Pupil, patch: Partial<Entry>) => setDraft((previous) => ({ ...previous, [pupil.id]: { ...state(pupil), ...patch } }));
+  const entries = mode === "attendance" ? roster.map(state) : Object.values(draft);
+  const columns: ColumnsType<Pupil> = [...perPupil, { title: "Kết quả", render: (_, pupil) => canEdit
+    ? <Select aria-label={`${modes[mode].label} ${pupil.name}`} value={state(pupil).value} placeholder="Chọn kết quả"
+      style={{ minWidth: 155 }} disabled={saving} onChange={(value) => change(pupil, { value })}
+      options={modes[mode].options.map((value) => ({ value, label: labels[value] }))} /> : labels[pupil.value ?? ""] ?? "–" },
+  ...(mode === "conduct" ? [{ title: "Nhận xét", render: (_: unknown, pupil: Pupil) => canEdit
+    ? <Input aria-label={`Nhận xét ${pupil.name}`} maxLength={1000} value={state(pupil).comment ?? ""} disabled={saving}
+      onChange={(event) => change(pupil, { comment: event.target.value })} /> : pupil.comment ?? "–" }] : [])];
+  async function submit() {
+    setSaving(true);
+    try { await save(entries); messages.success("Đã lưu kết quả"); }
+    catch (error) { messages.error(problem(error, "Không lưu được kết quả")); }
+    finally { setSaving(false); }
+  }
+  return <>
+    {holder}
+    {canEdit && <Space wrap style={{ marginBottom: 12 }}>
+      <Button type="primary" loading={saving} disabled={!Object.keys(draft).length || entries.some((row) => !row.value)} onClick={() => void submit()}>Lưu {modes[mode].label.toLowerCase()}</Button>
+      {mode === "attendance" && <Button disabled={!roster.length || saving} onClick={() => setDraft(Object.fromEntries(roster.map((row) =>
+        [row.id, { studentId: row.id, value: state(row).value ?? "PRESENT" }])))}>Đánh dấu có mặt cho ô trống</Button>}
+    </Space>}
+    <Table rowKey="id" size="small" scroll={{ x: "max-content" }} columns={columns} loading={loading} dataSource={roster} />
+  </>;
+}
+
+function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: boolean; promote: boolean }) {
+  const [revision, refresh] = useState(0);
+  const [checked, setChecked] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [recheck, setRecheck] = useState<Decision>();
+  const [promotionOpen, setPromotionOpen] = useState(false);
+  const [messages, holder] = message.useMessage();
+  const endpoint = `${path}/${room.id}/year-assessment`;
+  const load = useCallback(() => read<Assessment>(endpoint), [endpoint]);
+  const review = useRemote(load, "Không tải được kết quả cuối năm", revision);
+  const result = review.value;
+  const columns: ColumnsType<Decision> = [...perPupil,
+    { title: "Nghỉ có phép", dataIndex: "excused", align: "right", render: (value) => value ?? "–" },
+    { title: "Nghỉ không phép", dataIndex: "unexcused", align: "right", render: (value) => value ?? "–" },
+    { title: "Rèn luyện", dataIndex: "conduct", render: (value) => labels[value] ?? "–" },
+    { title: "Học tập", dataIndex: "learning", render: (value) => labels[value] ?? "–" },
+    { title: "Kết quả xét", dataIndex: "result", render: (value) => <Tag color={value === "REVIEW" || value === "NOT_PROMOTED" ? "red" : "default"}>{labels[value]}</Tag> },
+    { title: "Danh hiệu", dataIndex: "award", render: (value) => awards[value] ?? "–" },
+    { title: "Dữ liệu cần bổ sung", dataIndex: "missing", width: 220, render: (items: string[]) => items.join(", ") || "–" },
+  ];
+  if (confirm && result?.closed && !result.confirmed) columns.push({ title: "Thao tác", render: (_, row) => row.result === "REVIEW"
+    ? <Button type="link" onClick={() => setRecheck(row)}>Ghi đánh giá lại</Button> : "–" });
+  async function submit() {
+    setWorking(true);
+    try {
+      await create(endpoint, { attendanceChecked: checked });
+      refresh((previous) => previous + 1);
+      messages.success("Đã xác nhận kết quả cuối năm");
+    } catch (error) { messages.error(problem(error, "Không xác nhận được kết quả")); }
+    finally { setWorking(false); }
+  }
+  return <>
+    {holder}
+    {review.error && <Alert type="error" title={review.error} />}
+    {result && <div style={{ marginBottom: 12 }}><StatusNotice banner kind={result.confirmed ? "success" : "info"}
+      title={result.confirmed ? "Đã xác nhận kết quả cuối năm" : "Kết quả xét dự kiến"}
+      detail={promote && result.confirmed && result.rows.some((row) => row.result === "PROMOTED")
+        ? <Button type="primary" onClick={() => setPromotionOpen(true)}>Xếp lớp năm sau</Button> : undefined}>
+      {result.confirmedAt ? `Xác nhận lúc ${schoolDateTime.format(new Date(result.confirmedAt))}`
+        : "Đối chiếu chuyên cần và dữ liệu đánh giá của lớp trước khi xác nhận."}
+    </StatusNotice></div>}
+    {confirm && result && !result.confirmed && <Space wrap style={{ marginBottom: 12 }}>
+      <Checkbox checked={checked} onChange={(event) => setChecked(event.target.checked)}>Đã đối chiếu chuyên cần cả năm</Checkbox>
+      <Button type="primary" loading={working} disabled={!checked || !result.closed || !result.rows.length
+        || result.rows.some((row) => row.missing.length || row.result === "REVIEW")} onClick={() => void submit()}>Xác nhận kết quả</Button>
+      {!result.closed && <span>Chỉ xác nhận sau khi đóng hai học kỳ.</span>}
+    </Space>}
+    <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={result?.rows ?? []} scroll={{ x: "max-content" }} />
+    {promotionOpen && <PromotionDialog classId={room.id} onClose={() => setPromotionOpen(false)} onComplete={(total) => {
+      setPromotionOpen(false);
+      messages.success(total ? `Đã xếp lớp năm sau cho ${total} học sinh` : "Các học sinh đã có lớp trong năm học kế tiếp");
+    }} />}
+    {recheck && <RecheckDialog pupil={recheck} onClose={() => setRecheck(undefined)} save={async (values) => {
+      const permitted = values.conduct !== "FAIL";
+      await update(`${endpoint}/${recheck.id}/recheck`, {
+        conduct: values.conduct ?? null, scores: permitted ? values.scores ?? {} : {}, outcomes: permitted ? values.outcomes ?? {} : {},
+      });
+      setRecheck(undefined);
+      refresh((previous) => previous + 1);
+      messages.success("Đã ghi kết quả đánh giá lại");
+    }} />}
+  </>;
+}
+
+function RecheckDialog({ pupil, onClose, save }: { pupil: Decision; onClose: () => void; save: (values: Recheck) => Promise<void> }) {
+  const [form] = Form.useForm<Recheck>();
+  const conduct = Form.useWatch("conduct", form);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  async function submit(values: Recheck) {
+    setSaving(true);
+    setError(undefined);
+    try { await save(values); }
+    catch (failure) { setError(problem(failure, "Không lưu được kết quả đánh giá lại")); }
+    finally { setSaving(false); }
+  }
+  return <Modal open title={`Đánh giá lại · ${pupil.name}`} confirmLoading={saving} onCancel={onClose}
+    cancelText="Hủy" okText="Lưu kết quả" onOk={() => form.submit()}>
+    {error && <Alert type="error" title={error} />}
+    <Form form={form} layout="vertical" onFinish={(values) => void submit(values)}>
+      {pupil.needsConduct && <Form.Item name="conduct" label="Kết quả rèn luyện trong hè" rules={[{ required: true, message: "Chọn mức rèn luyện" }]}>
+        <Select options={modes.conduct.options.map((value) => ({ value, label: labels[value] }))} />
+      </Form.Item>}
+      {(!pupil.needsConduct || (conduct && conduct !== "FAIL")) && pupil.retakes.map((subject) => <Form.Item key={subject.id}
+        label={subject.name} name={[subject.numerical ? "scores" : "outcomes", subject.id]}
+        rules={[{ required: true, message: "Nhập kết quả đánh giá lại" }]}>
+        {subject.numerical ? <InputNumber min={0} max={10} step={0.1} precision={1} style={{ width: "100%" }} />
+          : <Select options={["PASS", "FAIL"].map((value) => ({ value, label: labels[value] }))} />}
+      </Form.Item>)}
+    </Form>
+  </Modal>;
+}

@@ -68,6 +68,7 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
       { icon: <AppstoreOutlined aria-hidden="true" />, label: "Danh sách lớp", path: "/classes" },
       { icon: <OrderedListOutlined aria-hidden="true" />, label: "Lập danh sách lớp", path: "/class-list" },
       { icon: <SolutionOutlined aria-hidden="true" />, label: "Phân công giảng dạy", path: "/teaching" },
+      { icon: <TeamOutlined aria-hidden="true" />, label: "Công tác chủ nhiệm", path: "/homeroom" },
     ],
   },
   {
@@ -82,6 +83,9 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
     items: [
       { icon: <PieChartOutlined aria-hidden="true" />, label: "Tổng kết môn học", path: "/summary/subject" },
       { icon: <LineChartOutlined aria-hidden="true" />, label: "Tổng kết học kỳ", path: "/summary/term" },
+      { icon: <CalendarOutlined aria-hidden="true" />, label: "Tổng kết năm học", path: "/summary/year" },
+      { icon: <AuditOutlined aria-hidden="true" />, label: "Đánh giá và xét cuối năm", path: "/summary/year-assessment" },
+      { icon: <FileTextOutlined aria-hidden="true" />, label: "Phiếu kết quả học tập", path: "/summary/student" },
     ],
   },
   { icon: <IdcardOutlined aria-hidden="true" />, label: "Hồ sơ và điểm của tôi", path: "/me" },
@@ -146,7 +150,7 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
         <div className="sms-account-identity">
           <Avatar size={48} className="sms-account-avatar" aria-hidden="true">{initials}</Avatar>
           <div className="sms-account-details">
-            <span className="sms-account-role">{roleLabel[actor.role] ?? actor.role}</span>
+            <span className="sms-account-role" data-role={actor.role}>{roleLabel[actor.role] ?? actor.role}</span>
             <strong>{actor.displayName}</strong>
             <span>{actor.username}</span>
           </div>

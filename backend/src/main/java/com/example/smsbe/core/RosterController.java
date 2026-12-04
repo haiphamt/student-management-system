@@ -38,6 +38,14 @@ public class RosterController {
     record Preview(List<PreviewRow> rows,List<Integer> studentIds,boolean valid) {}
     record Confirm(List<Integer> studentIds) {}
     record CloneRequest(int sourceClassId,int sourceTerm,int targetClassId,int targetTerm,Boolean isOverride) {}
+    record PromotionStudent(int studentId,String studentCode,String name,boolean active,Integer assignedClassId,String assignedClass) {}
+    record PromotionPlan(String schoolYear,String sourceClass,String suggestedClass,Integer suggestedClassId,
+                         String targetIssue,List<ClassLink> classes,List<PromotionStudent> students) {}
+    record PromotionChoice(int studentId,int classId) {}
+    record PromotionRequest(List<PromotionChoice> rows) {}
+    record PromotionIssue(int studentId,String message) {}
+    record PromotionCheck(List<PromotionIssue> issues,int additions) {}
+    private record PromotionScope(ClassLink source,String nextYear,SchoolController.Semester semester) {}
 
     private final JdbcTemplate db;
     private final Access access;
@@ -122,6 +130,116 @@ public class RosterController {
         boolean override=Boolean.TRUE.equals(body.isOverride());
         apply(target,semester,ids(activeIds(source.id())),true,override);
         return data(roster(target));
+    }
+
+    @GetMapping("/{classId}/promotion")
+    @Transactional(readOnly=true)
+    ResponseWrapper<PromotionPlan> promotion(@PathVariable int classId) {
+        writeAllowed();
+        return data(promotionPlan(promotionScope(classId,false)));
+    }
+
+    @PostMapping("/{classId}/promotion/preview")
+    @Transactional(readOnly=true)
+    ResponseWrapper<PromotionCheck> previewPromotion(@PathVariable int classId,@RequestBody PromotionRequest body) {
+        writeAllowed();
+        var scope=promotionScope(classId,false);
+        var groups=promotionGroups(promotionPlan(scope),body);
+        return data(checkPromotion(scope,groups));
+    }
+
+    @PostMapping("/{classId}/promotion")
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    ResponseWrapper<PromotionCheck> confirmPromotion(@PathVariable int classId,@RequestBody PromotionRequest body) {
+        writeAllowed();
+        // Share the destination semester lock with roster imports, manual placements and copies.
+        var scope=promotionScope(classId,true);
+        var groups=promotionGroups(promotionPlan(scope),body);
+        var checked=checkPromotion(scope,groups);
+        if (checked.issues().isEmpty()) {
+            groups.forEach((target,rows)->apply(target,scope.semester(),rows,true,false));
+        }
+        return data(checked);
+    }
+
+    private PromotionScope promotionScope(int classId,boolean lock) {
+        var source=linked(classId);
+        if (source.term()!=2 || source.grade().grade()>=12) throw bad("Chọn lớp khối 10 hoặc 11 của học kỳ II.");
+        if (db.queryForObject("SELECT COUNT(*) FROM year_assessment_decision WHERE class_term_id=?",Integer.class,classId)==0) {
+            throw conflict("Cần xác nhận kết quả cuối năm của lớp trước khi xếp lớp năm sau.");
+        }
+        var schoolYear=one(db,"SELECT y.year FROM semester s JOIN school_year y ON y.id=s.school_year_id WHERE s.id=?",
+                (r,n)->r.getString(1),"năm học",source.semesterId());
+        if (!schoolYear.matches("[0-9]{4}-[0-9]{4}")) throw bad("Tên năm học không đúng định dạng để xác định năm học kế tiếp.");
+        int nextStart=Integer.parseInt(schoolYear.substring(5));
+        String nextYear=nextStart+"-"+(nextStart+1);
+        var destination=db.queryForList("""
+                SELECT s.id FROM semester s JOIN school_year y ON y.id=s.school_year_id WHERE y.year=? AND s.term=0
+                """,Integer.class,nextYear).stream().findFirst()
+                .map(id->SchoolController.findSemester(db,id,lock)).orElse(null);
+        return new PromotionScope(source,nextYear,destination);
+    }
+
+    private PromotionPlan promotionPlan(PromotionScope scope) {
+        var source=scope.source();
+        var semester=scope.semester();
+        String suggestedClass=promotedClassName(source.name(),source.grade().grade());
+        var classes=semester==null ? List.<ClassLink>of() : db.query(CLASS_SQL+" WHERE c.semester_id=? AND g.grade=? ORDER BY c.name,c.id",
+                RosterController::mapped,semester.id(),source.grade().grade()+1);
+        Integer suggestedId=classes.stream().filter(room->room.name().equalsIgnoreCase(suggestedClass)).map(ClassLink::id).findFirst().orElse(null);
+        String targetIssue=null;
+        if (semester==null) targetIssue="Chưa có năm học "+scope.nextYear()+". Tạo năm học và lớp đích trước khi tiếp tục.";
+        else if ("CLOSED".equals(semester.status()) || LocalDate.now().isAfter(semester.endDate())) targetIssue="Học kỳ I của năm học đích đã kết thúc.";
+        else if (classes.isEmpty()) targetIssue="Chưa có lớp khối "+(source.grade().grade()+1)+" trong học kỳ I của năm học đích.";
+
+        // Read eligibility from the confirmed decision, including decisions saved before this feature existed.
+        var students=db.query("""
+                SELECT st.id,st.name,st.status,st.deleted_at,target.id AS assigned_id,target.name AS assigned_name
+                FROM year_assessment_decision review JOIN student st ON st.id=review.student_id
+                LEFT JOIN class_term target ON target.id=(
+                    SELECT d.class_term_id FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                    WHERE d.student_id=st.id AND c.semester_id=? AND d.valid_to IS NULL ORDER BY d.valid_from DESC,d.id DESC LIMIT 1)
+                WHERE review.class_term_id=? AND JSON_UNQUOTE(JSON_EXTRACT(review.result,'$.result'))='PROMOTED'
+                ORDER BY st.name,st.id
+                """,(r,n)->new PromotionStudent(r.getInt("id"),StudentCode.display(r.getInt("id")),r.getString("name"),
+                "ACTIVE".equals(r.getString("status")) && r.getObject("deleted_at")==null,
+                r.getObject("assigned_id",Integer.class),r.getString("assigned_name")),semester==null ? null : semester.id(),source.id());
+        return new PromotionPlan(scope.nextYear(),source.name(),suggestedClass,suggestedId,targetIssue,classes,students);
+    }
+
+    static String promotedClassName(String name,int grade) {
+        String prefix=String.valueOf(grade);
+        return grade>=10 && grade<12 && name.matches(prefix+"(?:\\D.*)?")
+                ? (grade+1)+name.substring(prefix.length()) : null;
+    }
+
+    private Map<ClassLink,List<InputRow>> promotionGroups(PromotionPlan plan,PromotionRequest body) {
+        if (plan.targetIssue()!=null) throw conflict(plan.targetIssue());
+        if (body.rows()==null || body.rows().isEmpty() || body.rows().size()>MAX_IMPORT_ROWS) throw bad("Chọn danh sách học sinh cần xếp lớp.");
+        var eligible=new HashSet<>(plan.students().stream().map(PromotionStudent::studentId).toList());
+        var targets=new HashMap<Integer,ClassLink>();
+        plan.classes().forEach(target->targets.put(target.id(),target));
+        var groups=new LinkedHashMap<ClassLink,List<InputRow>>();
+        for (int i=0;i<body.rows().size();i++) {
+            var choice=body.rows().get(i);
+            if (choice==null || !eligible.remove(choice.studentId()) || !targets.containsKey(choice.classId())) {
+                throw bad("Có học sinh trùng, chưa đủ điều kiện hoặc lớp đích sai khối, năm học.");
+            }
+            groups.computeIfAbsent(targets.get(choice.classId()),key->new ArrayList<>()).add(new InputRow(i+1,choice.studentId(),null));
+        }
+        return groups;
+    }
+
+    private PromotionCheck checkPromotion(PromotionScope scope,Map<ClassLink,List<InputRow>> groups) {
+        var issues=new ArrayList<PromotionIssue>();
+        int additions=0;
+        for (var entry:groups.entrySet()) {
+            var checked=preview(entry.getKey(),scope.semester(),entry.getValue(),true,false);
+            additions+=checked.studentIds().size();
+            checked.rows().stream().filter(row->row.error()!=null)
+                    .forEach(row->issues.add(new PromotionIssue(row.studentId(),row.error())));
+        }
+        return new PromotionCheck(issues,additions);
     }
 
     private void writeAllowed() {

@@ -1,6 +1,6 @@
 import axios from "axios";
 import client from "./client";
-import { create, problem, read } from "./requests";
+import { create, downloadWorkbook, problem, read } from "./requests";
 
 const root = "/v1/accounts/student-batch";
 
@@ -37,17 +37,6 @@ export function previewStudentBatchExcel(semesterId: number, file: File) {
   const form = new FormData();
   form.append("file", file);
   return create<StudentBatchPreview>(`${root}/excel?semesterId=${semesterId}`, form);
-}
-
-function downloadWorkbook(file: Blob, filename: string) {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function workbookError(error: unknown, fallback: string) {

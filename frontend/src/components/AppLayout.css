@@ -141,6 +141,11 @@
   line-height: 1.4;
 }
 
+.sms-account-role[data-role="ACADEMIC_STAFF"] {
+  background: #e6f4ff;
+  color: #084eaa;
+}
+
 .sms-frame {
   display: flex;
   min-height: 0;
@@ -148,24 +153,27 @@
 }
 
 .sms-content.ant-layout-content {
+  --sms-content-padding: 16px;
   min-width: 0;
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 16px;
+  padding: var(--sms-content-padding);
   background: var(--sms-content-background);
 }
 
 @media screen {
   .sms-content:has(.sms-sticky-page-title) {
-    scroll-padding-block-start: 52px;
+    padding-block-start: 0;
+    scroll-padding-block-start: calc(52px + var(--sms-content-padding));
   }
 
   .sms-sticky-page-title {
     position: sticky;
     inset-block-start: 0;
     z-index: 3;
-    padding-block: 8px;
+    /* Keep the top spacing inside the sticky background when rows scroll underneath. */
+    padding-block: calc(8px + var(--sms-content-padding)) 8px;
     background: var(--sms-content-background);
   }
 }
@@ -316,7 +324,7 @@
   }
 
   .sms-content.ant-layout-content {
-    padding: 12px;
+    --sms-content-padding: 12px;
   }
 
   .sms-account-popup .ant-dropdown-menu .ant-dropdown-menu-item {
