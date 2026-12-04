@@ -23,6 +23,8 @@ export interface StudentResult extends Pick<Student, "id" | "sourceCode" | "stud
   semester2: number | null;
 }
 
+export type StudentSort = "recent" | "name";
+
 export function searchStudentResults(params: { schoolYearId: number; page: number; size: number; keyword: string }) {
   return read<{ content: StudentResult[]; totalItems: number }>("/v1/workflow/students/search", params);
 }
@@ -33,6 +35,9 @@ export async function getStudents(params: {
   keyword?: string;
   classTermId?: number;
   semesterId?: number;
+  gender?: Student["gender"];
+  birthYear?: number;
+  sortBy?: StudentSort;
 }): Promise<PageWrapper<Student>> {
   const { data } = await client.get<ResponseWrapper<PageWrapper<Student>>>(
     "/v1/student",

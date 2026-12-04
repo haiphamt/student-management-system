@@ -43,11 +43,24 @@ public class StudentsController {
     ResponseWrapper<Page<Student>> list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="10") int size,
                                          @RequestParam(defaultValue="") String keyword,
                                          @RequestParam(required=false) Integer classTermId,
-                                         @RequestParam(required=false) Integer semesterId) {
+                                         @RequestParam(required=false) Integer semesterId,
+                                         @RequestParam(required=false) String gender,
+                                         @RequestParam(required=false) Integer birthYear,
+                                         @RequestParam(required=false) String sortBy) {
         access.requireStaff("STUDENT_VIEW");
         if (page<0||size<1||size>100||keyword.length()>255||(classTermId!=null&&classTermId<1)||(semesterId!=null&&semesterId<1)) {
             throw bad("Tham số tìm kiếm không hợp lệ.");
         }
+        if (gender!=null&&!Set.of("F","M").contains(gender)) throw bad("Giới tính không hợp lệ.");
+        if (birthYear!=null&&(birthYear<1000||birthYear>9999)) throw bad("Năm sinh không hợp lệ.");
+        String orderBy=sortBy==null ? "st.id DESC" : switch (sortBy) {
+            case "recent" -> "st.admitted_on DESC, st.id DESC";
+            case "name" -> """
+                    SUBSTRING_INDEX(REGEXP_REPLACE(TRIM(st.name), '[[:space:]]+', ' '), ' ', -1) COLLATE utf8mb4_vi_0900_ai_ci,
+                    st.name COLLATE utf8mb4_vi_0900_ai_ci, st.id
+                    """;
+            default -> throw bad("Thứ tự sắp xếp không hợp lệ.");
+        };
         String code=keyword.trim();
         Integer generatedId=StudentCode.generatedId(code);
         String legacyCode=generatedId==null?code:null;
@@ -57,6 +70,15 @@ public class StudentsController {
                  AND (st.name LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=? OR st.id=?)
                 """;
         var parameters=new ArrayList<Object>(Arrays.asList(pattern,legacyCode,legacyCode,generatedId));
+        if (gender!=null) {
+            where+=" AND st.gender=?";
+            parameters.add(gender);
+        }
+        if (birthYear!=null) {
+            where+=" AND st.dob BETWEEN ? AND ?";
+            parameters.add(LocalDate.of(birthYear,1,1));
+            parameters.add(LocalDate.of(birthYear,12,31));
+        }
         if (semesterId!=null) {
             where+="""
                  AND EXISTS (
@@ -83,7 +105,7 @@ public class StudentsController {
         long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,parameters.toArray());
         parameters.add(size);
         parameters.add((long) page*size);
-        List<Student> students=db.query("SELECT st.*"+where+" ORDER BY st.id DESC LIMIT ? OFFSET ?",
+        List<Student> students=db.query("SELECT st.*"+where+" ORDER BY "+orderBy+" LIMIT ? OFFSET ?",
                 STUDENT,parameters.toArray());
         return data(new Page<>(count,(count+size-1)/size,page,size,students));
     }

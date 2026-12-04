@@ -1,10 +1,10 @@
-import { Alert, Button, Col, Descriptions, Input, Modal, Select, Table, Tag } from "antd";
+import { Alert, Button, Col, DatePicker, Descriptions, Input, Modal, Row, Select, Space, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useCallback, useState } from "react";
 import { PlusOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
-import { getStudentById, getStudents } from "../../api/students";
+import { getStudentById, getStudents, type StudentSort } from "../../api/students";
 import { can } from "../../auth/access";
 import { useSession } from "../../auth/context";
 import PageCard from "../../components/PageCard";
@@ -25,20 +25,25 @@ export default function StudentDirectoryPage() {
   const [semesterId, setSemesterId] = useState<number>();
   const [classTermId, setClassTermId] = useState<number>();
   const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<StudentSort>("recent");
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [birthYear, setBirthYear] = useState<number>();
+  const [gender, setGender] = useState<Student["gender"]>();
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
   const [detailId, setDetailId] = useState<number>();
   const catalog = useSchoolClasses(yearId, semesterId, schoolView);
   const activeSemesterId = catalog.semester?.id;
   const load = useCallback(() => getStudents({
-    page: page - 1, size, keyword: query, classTermId, semesterId: activeSemesterId,
-  }), [page, size, query, classTermId, activeSemesterId]);
+    page: page - 1, size, keyword: query, classTermId, semesterId: activeSemesterId, birthYear, gender, sortBy,
+  }), [page, size, query, classTermId, activeSemesterId, birthYear, gender, sortBy]);
   const students = useRemote(schoolView && activeSemesterId == null ? null : load, "Không tải được danh sách học sinh");
   const loadingStudents = students.loading || catalog.years.loading || catalog.semesters.loading;
   const loadDetail = useCallback(() => getStudentById(detailId!), [detailId]);
   const detail = useRemote(detailId == null ? null : loadDetail, "Không tải được hồ sơ học sinh");
   const student = detail.value;
   const edit = can(actor, "STUDENT_WRITE");
+  const filterCount = Number(birthYear != null) + Number(gender != null);
   const error = catalog.years.error ?? catalog.semesters.error ?? catalog.classes.error ?? students.error;
 
   function selectClass(id?: number) {
@@ -76,7 +81,38 @@ export default function StudentDirectoryPage() {
     <div className="sms-student-list-toolbar">
       <Input.Search aria-label="Tìm theo mã học sinh hoặc họ tên" placeholder="Mã học sinh hoặc họ tên" allowClear enterButton="Tìm"
         onSearch={(value) => { setQuery(value.trim()); setPage(1); }} />
-      {edit && <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => navigate("/students/add")}>Thêm học sinh</Button>}
+      <Space wrap>
+        <Space size={6}>
+          <label htmlFor="students-order">Sắp xếp</label>
+          <Select<StudentSort> id="students-order" value={sortBy} style={{ minWidth: 132 }}
+            options={[{ value: "recent", label: "Mới tiếp nhận" }, { value: "name", label: "Tên A–Z" }]}
+            onChange={(value) => { setSortBy(value); setPage(1); }} />
+        </Space>
+        <Button aria-expanded={moreFilters} aria-controls="students-extra-filters" onClick={() => setMoreFilters(!moreFilters)}>
+          Bộ lọc thêm{filterCount > 0 && ` (${filterCount})`}
+        </Button>
+        {edit && <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => navigate("/students/add")}>Thêm học sinh</Button>}
+      </Space>
+    </div>
+    <div id="students-extra-filters" hidden={!moreFilters}>
+      <Row gutter={[12, 8]} align="bottom" style={{ marginBottom: 14 }}>
+        <Col xs={12} sm={8} lg={6}>
+          <label htmlFor="students-birth-year">Năm sinh</label>
+          <DatePicker id="students-birth-year" picker="year" format="YYYY" placeholder="Tất cả" style={{ width: "100%" }}
+            value={birthYear == null ? null : dayjs().year(birthYear).startOf("year")}
+            disabledDate={(date) => date.isAfter(dayjs(), "year")}
+            onChange={(value) => { setBirthYear(value?.year()); setPage(1); }} />
+        </Col>
+        <Col xs={12} sm={8} lg={6}>
+          <label htmlFor="students-gender">Giới tính</label>
+          <Select<Student["gender"]> id="students-gender" placeholder="Tất cả" allowClear style={{ width: "100%" }}
+            value={gender} options={[{ value: "F", label: GENDER_LABEL.F }, { value: "M", label: GENDER_LABEL.M }]}
+            onChange={(value) => { setGender(value); setPage(1); }} />
+        </Col>
+        {filterCount > 0 && <Col xs={24} sm={8}>
+          <Button onClick={() => { setBirthYear(undefined); setGender(undefined); setPage(1); }}>Xóa bộ lọc thêm</Button>
+        </Col>}
+      </Row>
     </div>
     {error && <Alert title={error} type="error" showIcon style={{ marginBottom: 12 }} />}
     <Table<Student> rowKey="id" size="small" loading={loadingStudents} dataSource={students.value?.content ?? []}
