@@ -9,7 +9,9 @@ type SubjectResult = ResultSlip["subjects"][number];
 type StudentOption = { value: number; label: React.ReactNode };
 
 const grade = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
-const renderScore = (value: number | null) => value == null ? "–" : grade.format(value);
+const outcomeLabels: Record<string, string> = { PASS: "Đạt", FAIL: "Chưa đạt", EXEMPT: "Miễn" };
+const renderScore = (value: number | null, outcome: string | null) =>
+  (outcome && outcomeLabels[outcome]) || (value == null ? "–" : grade.format(value));
 
 export default function StudentResultSlipPage({ self = false }: { self?: boolean }) {
   const [year, setYear] = useState<number>();
@@ -42,12 +44,13 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
   const columns: TableColumnsType<SubjectResult> = [{ title: "Môn học", dataIndex: "subjectName" }];
   if (annual) {
     columns.push(
-      { title: "Học kỳ 1", dataIndex: "semester1", align: "right", render: renderScore },
-      { title: "Học kỳ 2", dataIndex: "semester2", align: "right", render: renderScore },
-      { title: "Cả năm", dataIndex: "annualAverage", align: "right", render: renderScore },
+      { title: "Học kỳ 1", align: "right", render: (_, row) => renderScore(row.semester1, row.semester1Outcome) },
+      { title: "Học kỳ 2", align: "right", render: (_, row) => renderScore(row.semester2, row.semester2Outcome) },
+      { title: "Cả năm", align: "right", render: (_, row) => renderScore(row.annualAverage, row.annualOutcome) },
     );
   } else {
-    columns.push({ title: "Điểm trung bình", dataIndex: selectedTerm === 2 ? "semester2" : "semester1", align: "right", render: renderScore });
+    columns.push({ title: "Kết quả", align: "right", render: (_, row) => selectedTerm === 2
+      ? renderScore(row.semester2, row.semester2Outcome) : renderScore(row.semester1, row.semester1Outcome) });
   }
 
   return <PageCard title="Phiếu kết quả học tập">

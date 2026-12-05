@@ -14,6 +14,7 @@ import SchoolClassFilters from "../components/SchoolClassFilters";
 import { useRemote } from "../components/useRemote";
 import { useSchoolClasses } from "../components/useSchoolClasses";
 import { displayStudentCode, GENDER_LABEL, type ClassDetail } from "../types";
+import MultiRosterImportDialog from "./MultiRosterImportDialog";
 
 type CopyTarget = { yearId: number; classId: number; term: number };
 type PreviewDialog = { kind: "excel"; result: RosterPreview; classId: number; term: number } | { kind: "copy"; result: RosterPreview; body: CopyRoster };
@@ -38,6 +39,7 @@ export default function ClassListPage() {
   const [keyword, setKeyword] = useState("");
   const [busy, setBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [multiImportOpen, setMultiImportOpen] = useState(false);
   const [file, setFile] = useState<File>();
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyForm] = Form.useForm<CopyTarget>();
@@ -130,17 +132,23 @@ export default function ClassListPage() {
         </Col>
       </SchoolClassFilters>
       {rosterError && <Alert type="error" showIcon title={rosterError} style={{ marginBottom: 12 }} />}
-      {ready && <Space wrap style={{ marginBottom: 12 }}>
-        {write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
-        {write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
-        {write && <Button disabled={busy} onClick={() => { copyForm.resetFields(); setCopyOpen(true); }}>Sao chép lớp</Button>}
-        <Button disabled={!roster.value} onClick={() => window.print()}>In danh sách</Button>
+      {(ready || (write && semesterId != null)) && <Space wrap style={{ marginBottom: 12 }}>
+        {ready && write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
+        {ready && write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
+        {write && semesterId != null && <Button type={ready ? "default" : "primary"}
+          disabled={busy || catalog.semester?.status === "CLOSED" || !catalog.classes.value?.length}
+          onClick={() => setMultiImportOpen(true)}>Xếp nhiều lớp từ Excel</Button>}
+        {ready && write && <Button disabled={busy} onClick={() => { copyForm.resetFields(); setCopyOpen(true); }}>Sao chép lớp</Button>}
+        {ready && <Button disabled={!roster.value} onClick={() => window.print()}>In danh sách</Button>}
       </Space>}
     </div>
     {ready ? <div className="report-print">
       {roster.value && <p><strong>{catalog.year?.year} · {roster.value.aclass.name} · Học kỳ {term}</strong> · Sĩ số: {roster.value.aclass.total}</p>}
       <Table rowKey="id" size="small" columns={columns} dataSource={roster.value?.classDetail ?? []} loading={roster.loading} scroll={{ x: "max-content" }} pagination={false} />
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn năm học, học kỳ và lớp để xem danh sách" />}
+    {multiImportOpen && semesterId != null && <MultiRosterImportDialog semesterId={semesterId}
+      period={`${catalog.year?.year} · Học kỳ ${term}`} onClose={() => setMultiImportOpen(false)}
+      onComplete={(count) => { setMultiImportOpen(false); reload(`Đã xếp lớp cho ${count} học sinh`); }} />}
     <Modal title="Nhập danh sách lớp từ Excel" open={importOpen} okText="Kiểm tra tệp" cancelText="Hủy" onCancel={() => setImportOpen(false)} onOk={() => void scanExcel()} okButtonProps={{ disabled: file == null }} confirmLoading={busy} destroyOnHidden>
       <p>Dùng trang tính đầu tiên với cột <strong>MSHS</strong>. Mỗi dòng ghi mã của học sinh đã tiếp nhận, ví dụ <strong>HS000001</strong>. Hỗ trợ .xlsx và .xls, tối đa 500 dòng và 2 MB.</p>
       <label htmlFor="roster-file">Tệp Excel</label>

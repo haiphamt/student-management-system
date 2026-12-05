@@ -87,7 +87,7 @@ public class HomeroomController {
         var actor = access.require("HOMEROOM_VIEW");
         var room = room(classId, false);
         return ok(db.query("""
-                SELECT ss.id,ss.subject_name FROM semester_subject ss WHERE ss.semester_id=?
+                SELECT ss.id,ss.subject_name FROM semester_subject ss WHERE ss.semester_id=? AND ss.is_active=TRUE
                 AND (?=FALSE OR EXISTS (SELECT 1 FROM teaching_assignment a WHERE a.class_term_id=?
                     AND a.semester_subject_id=ss.id AND a.teacher_user_id=? AND a.is_active=TRUE))
                 ORDER BY ss.subject_name
@@ -176,7 +176,7 @@ public class HomeroomController {
         var actor = access.require("HOMEROOM_VIEW");
         access.requireTeaching(actor, room.id(), subjectId);
         if (write && !(actor.permissions().contains("GRADE_WRITE") || actor.permissions().contains("ROSTER_WRITE"))) throw Access.forbidden();
-        var name = db.queryForList("SELECT subject_name FROM semester_subject WHERE id=? AND semester_id=?", String.class,
+        var name = db.queryForList("SELECT subject_name FROM semester_subject WHERE id=? AND semester_id=? AND is_active=TRUE", String.class,
                 subjectId, room.semesterId()).stream().findFirst();
         if (name.isEmpty() || !YearAssessmentController.commentSubject(name.get())) throw bad("Chọn môn được đánh giá bằng nhận xét trong học kỳ của lớp.");
         return actor;

@@ -31,6 +31,15 @@ class YearAssessmentTest {
         assertFalse(YearAssessmentController.commentSubject("Toán"));
     }
 
+    @Test
+    void academicAwardUsesTheLearningLevelAndSixHighScores() {
+        var highScores = scores("9 9 9 9 9 9 6.5");
+        assertEquals("EXCELLENT", YearAssessmentController.academicAward(GOOD, highScores));
+        assertEquals("GOOD", YearAssessmentController.academicAward(GOOD, scores("9 9 9 9 9 8.9 6.5")));
+        assertNull(YearAssessmentController.academicAward(FAIR, highScores));
+        assertNull(YearAssessmentController.academicAward(null, highScores));
+    }
+
     private static List<BigDecimal> scores(String values) {
         return Stream.of(values.split(" ")).map(BigDecimal::new).toList();
     }

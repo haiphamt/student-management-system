@@ -3,11 +3,13 @@ package com.example.smsbe.core;
 import com.example.smsbe.access.Access;
 import com.example.smsbe.response.ResponseWrapper;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.ArrayList;
@@ -32,6 +34,9 @@ public class StudentsController {
     }
     record StudentInput(String name,String gender,LocalDate dob,String email,String address,String status,LocalDate admittedOn) {}
     record Page<T>(long totalItems,long totalPages,int page,int size,List<T> content) {}
+    record Filters(String keyword,Integer classTermId,Integer semesterId,String gender,Integer birthYear,
+                   String sortBy,String status,Boolean unassigned) {}
+    private record DirectoryQuery(String where,String orderBy,List<Object> parameters) {}
 
     private final JdbcTemplate db;
     private final Access access;
@@ -41,17 +46,44 @@ public class StudentsController {
     @GetMapping
     @Transactional(readOnly=true)
     ResponseWrapper<Page<Student>> list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="10") int size,
-                                         @RequestParam(defaultValue="") String keyword,
-                                         @RequestParam(required=false) Integer classTermId,
-                                         @RequestParam(required=false) Integer semesterId,
-                                         @RequestParam(required=false) String gender,
-                                         @RequestParam(required=false) Integer birthYear,
-                                         @RequestParam(required=false) String sortBy) {
+                                        @ModelAttribute Filters filters) {
         access.requireStaff("STUDENT_VIEW");
-        if (page<0||size<1||size>100||keyword.length()>255||(classTermId!=null&&classTermId<1)||(semesterId!=null&&semesterId<1)) {
+        if (page<0||size<1||size>100) throw bad("Tham số phân trang không hợp lệ.");
+        var query=directory(filters);
+        long count=db.queryForObject("SELECT COUNT(*)"+query.where(),Long.class,query.parameters().toArray());
+        var args=new ArrayList<>(query.parameters());
+        args.add(size);
+        args.add((long)page*size);
+        var students=db.query("SELECT st.*"+query.where()+" ORDER BY "+query.orderBy()+" LIMIT ? OFFSET ?",STUDENT,args.toArray());
+        return data(new Page<>(count,(count+size-1)/size,page,size,students));
+    }
+
+    @GetMapping("/export")
+    @Transactional(readOnly=true)
+    ResponseEntity<byte[]> export(@ModelAttribute Filters filters) throws IOException {
+        access.requireStaff("STUDENT_VIEW");
+        var query=directory(filters);
+        var students=db.query("SELECT st.*"+query.where()+" ORDER BY "+query.orderBy(),STUDENT,query.parameters().toArray());
+        return DirectoryWorkbook.download("Danh_sach_hoc_sinh.xlsx",DirectoryWorkbook.students(students));
+    }
+
+    private DirectoryQuery directory(Filters filters) {
+        String keyword=filters.keyword()==null?"":filters.keyword();
+        Integer classTermId=filters.classTermId();
+        Integer semesterId=filters.semesterId();
+        String gender=filters.gender();
+        Integer birthYear=filters.birthYear();
+        String sortBy=filters.sortBy();
+        String status=filters.status();
+        boolean unassigned=Boolean.TRUE.equals(filters.unassigned());
+        if (keyword.length()>255||(classTermId!=null&&classTermId<1)||(semesterId!=null&&semesterId<1)) {
             throw bad("Tham số tìm kiếm không hợp lệ.");
         }
+        if (unassigned&&(semesterId==null||classTermId!=null)) {
+            throw bad("Chọn học kỳ và bỏ chọn lớp để lọc hồ sơ chưa xếp lớp.");
+        }
         if (gender!=null&&!Set.of("F","M").contains(gender)) throw bad("Giới tính không hợp lệ.");
+        if (status!=null&&!Set.of("ACTIVE","INACTIVE").contains(status)) throw bad("Trạng thái không hợp lệ.");
         if (birthYear!=null&&(birthYear<1000||birthYear>9999)) throw bad("Năm sinh không hợp lệ.");
         String orderBy=sortBy==null ? "st.id DESC" : switch (sortBy) {
             case "recent" -> "st.admitted_on DESC, st.id DESC";
@@ -74,12 +106,26 @@ public class StudentsController {
             where+=" AND st.gender=?";
             parameters.add(gender);
         }
+        if (status!=null) {
+            where+=" AND st.status=?";
+            parameters.add(status);
+        }
         if (birthYear!=null) {
             where+=" AND st.dob BETWEEN ? AND ?";
             parameters.add(LocalDate.of(birthYear,1,1));
             parameters.add(LocalDate.of(birthYear,12,31));
         }
-        if (semesterId!=null) {
+        if (unassigned) {
+            where+="""
+                AND st.admitted_on<=(SELECT end_date FROM semester WHERE id=?)
+                AND NOT EXISTS (
+                    SELECT 1 FROM class_detail cd JOIN class_term c ON c.id=cd.class_term_id
+                    WHERE cd.student_id=st.id AND c.semester_id=?
+                )
+                """;
+            parameters.add(semesterId);
+            parameters.add(semesterId);
+        } else if (semesterId!=null) {
             where+="""
                  AND EXISTS (
                      SELECT 1 FROM semester s
@@ -102,12 +148,7 @@ public class StudentsController {
                  """;
             parameters.add(classTermId);
         }
-        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,parameters.toArray());
-        parameters.add(size);
-        parameters.add((long) page*size);
-        List<Student> students=db.query("SELECT st.*"+where+" ORDER BY "+orderBy+" LIMIT ? OFFSET ?",
-                STUDENT,parameters.toArray());
-        return data(new Page<>(count,(count+size-1)/size,page,size,students));
+        return new DirectoryQuery(where,orderBy,parameters);
     }
 
     @GetMapping("/{id}")

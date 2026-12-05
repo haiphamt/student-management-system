@@ -2,10 +2,13 @@ package com.example.smsbe.core;
 
 import com.example.smsbe.access.Access;
 import com.example.smsbe.response.ResponseWrapper;
+import org.apache.poi.EncryptedDocumentException;
+import org.apache.poi.ooxml.POIXMLException;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +40,9 @@ public class RosterController {
     record PreviewRow(int row,Integer studentId,String studentCode,String name,String error) {}
     record Preview(List<PreviewRow> rows,List<Integer> studentIds,boolean valid) {}
     record Confirm(List<Integer> studentIds) {}
+    record MultiRosterRow(int row,String studentCode,String name,String className,String error) {}
+    record MultiRosterPreview(List<MultiRosterRow> rows,boolean valid) {}
+    private record WorkbookRow(int row,String code,String className) {}
     record CloneRequest(int sourceClassId,int sourceTerm,int targetClassId,int targetTerm,Boolean isOverride) {}
     record PromotionStudent(int studentId,String studentCode,String name,boolean active,Integer assignedClassId,String assignedClass) {}
     record PromotionPlan(String schoolYear,String sourceClass,String suggestedClass,Integer suggestedClassId,
@@ -103,6 +109,58 @@ public class RosterController {
         return data(roster(link));
     }
 
+    @GetMapping("/roster-import/template")
+    ResponseEntity<byte[]> multiRosterTemplate() throws IOException {
+        writeAllowed();
+        return DirectoryWorkbook.download("Mau_xep_nhieu_lop.xlsx",DirectoryWorkbook.rosterTemplate());
+    }
+
+    @PostMapping(value="/roster-import/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(readOnly=true)
+    ResponseWrapper<MultiRosterPreview> previewMultiRoster(@RequestParam int semesterId,@RequestParam MultipartFile file) {
+        writeAllowed();
+        return data(multiRoster(semesterId,readWorkbook(file,true),false));
+    }
+
+    @PostMapping(value="/roster-import/confirm",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    ResponseWrapper<MultiRosterPreview> confirmMultiRoster(@RequestParam int semesterId,@RequestParam MultipartFile file) {
+        writeAllowed();
+        return data(multiRoster(semesterId,readWorkbook(file,true),true));
+    }
+
+    private MultiRosterPreview multiRoster(int semesterId,List<WorkbookRow> workbook,boolean save) {
+        var semester=editableSemester(semesterId,save);
+        var classes=new HashMap<String,ClassLink>();
+        db.query(CLASS_SQL+" WHERE c.semester_id=?",RosterController::mapped,semesterId)
+                .forEach(room->classes.put(room.name().toLowerCase(Locale.ROOT),room));
+        var seen=new HashSet<Integer>();
+        var groups=new LinkedHashMap<ClassLink,List<InputRow>>();
+        var rows=new TreeMap<Integer,MultiRosterRow>();
+        for (var line:workbook) {
+            var input=resolveWorkbookStudent(line);
+            var room=classes.get(line.className().toLowerCase(Locale.ROOT));
+            String error=input.error();
+            if (error==null && !seen.add(input.studentId())) error="Mã học sinh bị trùng trong tệp.";
+            if (error==null && room==null) error="Lớp không tồn tại trong học kỳ đã chọn.";
+            if (error==null) groups.computeIfAbsent(room,key->new ArrayList<>()).add(input);
+            rows.put(line.row(),new MultiRosterRow(line.row(),line.code(),null,line.className(),error));
+        }
+        if (save) lockStudents(seen);
+        var additions=new LinkedHashMap<ClassLink,List<Integer>>();
+        groups.forEach((room,inputs)->{
+            var checked=preview(room,semester,inputs,false,false);
+            additions.put(room,checked.studentIds());
+            for (var row:checked.rows()) {
+                var code=row.studentCode()==null?rows.get(row.row()).studentCode():row.studentCode();
+                rows.put(row.row(),new MultiRosterRow(row.row(),code,row.name(),room.name(),row.error()));
+            }
+        });
+        boolean valid=rows.values().stream().allMatch(row->row.error()==null);
+        if (save && valid) additions.forEach((room,ids)->insertRoster(room,semester,ids));
+        return new MultiRosterPreview(List.copyOf(rows.values()),valid);
+    }
+
     @PostMapping("/clone/preview")
     ResponseWrapper<Preview> previewClone(@RequestBody CloneRequest body) {
         writeAllowed();
@@ -165,6 +223,7 @@ public class RosterController {
     private PromotionScope promotionScope(int classId,boolean lock) {
         var source=linked(classId);
         if (source.term()!=2 || source.grade().grade()>=12) throw bad("Chọn lớp khối 10 hoặc 11 của học kỳ II.");
+        if (lock) SchoolController.findSemester(db,source.semesterId(),true);
         if (db.queryForObject("SELECT COUNT(*) FROM year_assessment_decision WHERE class_term_id=?",Integer.class,classId)==0) {
             throw conflict("Cần xác nhận kết quả cuối năm của lớp trước khi xếp lớp năm sau.");
         }
@@ -253,11 +312,16 @@ public class RosterController {
     }
 
     private SchoolController.Semester editable(ClassLink link,boolean lock) {
-        var semester=SchoolController.findSemester(db,link.semesterId(),lock);
-        SchoolController.requireEditable(semester);
-        if (LocalDate.now().isAfter(semester.endDate())) throw conflict("Học kỳ đã qua ngày kết thúc.");
+        var semester=editableSemester(link.semesterId(),lock);
         // Recheck after taking the semester lock to coordinate with year/class configuration writes.
         if (lock) linked(link.id());
+        return semester;
+    }
+
+    private SchoolController.Semester editableSemester(int semesterId,boolean lock) {
+        var semester=SchoolController.findSemester(db,semesterId,lock);
+        SchoolController.requireEditable(semester);
+        if (LocalDate.now().isAfter(semester.endDate())) throw conflict("Học kỳ đã qua ngày kết thúc.");
         return semester;
     }
 
@@ -313,8 +377,7 @@ public class RosterController {
 
     private void apply(ClassLink target,SchoolController.Semester semester,List<InputRow> rows,
                        boolean allowExisting,boolean override) {
-        rows.stream().map(InputRow::studentId).filter(Objects::nonNull).filter(i->i>0).distinct().sorted().forEach(id ->
-                db.queryForList("SELECT id FROM student WHERE id=? FOR UPDATE",id));
+        lockStudents(rows.stream().map(InputRow::studentId).filter(Objects::nonNull).filter(i->i>0).toList());
         Preview checked=preview(target,semester,rows,allowExisting,override);
         if (!checked.valid()) {
             var invalid=checked.rows().stream().filter(row->row.error()!=null).findFirst().orElseThrow();
@@ -326,10 +389,21 @@ public class RosterController {
             if (!removals.isEmpty()) db.batchUpdate("DELETE FROM class_detail WHERE class_term_id=? AND student_id=? AND valid_to IS NULL",
                     removals.stream().map(id->new Object[]{target.id(),id}).toList());
         }
+        insertRoster(target,semester,checked.studentIds());
+    }
+
+    private void lockStudents(Collection<Integer> ids) {
+        if (ids.isEmpty()) return;
+        var sorted=ids.stream().distinct().sorted().toList();
+        String placeholders=String.join(",",Collections.nCopies(sorted.size(),"?"));
+        db.queryForList("SELECT id FROM student WHERE id IN ("+placeholders+") ORDER BY id FOR UPDATE",sorted.toArray());
+    }
+
+    private void insertRoster(ClassLink target,SchoolController.Semester semester,List<Integer> ids) {
         LocalDate today=LocalDate.now();
         LocalDateTime validFrom=(today.isBefore(semester.startDate())?semester.startDate():today).atStartOfDay();
-        if (!checked.studentIds().isEmpty()) db.batchUpdate("INSERT INTO class_detail(class_term_id,student_id,valid_from) VALUES (?,?,?)",
-                checked.studentIds().stream().map(id->new Object[]{target.id(),id,validFrom}).toList());
+        if (!ids.isEmpty()) db.batchUpdate("INSERT INTO class_detail(class_term_id,student_id,valid_from) VALUES (?,?,?)",
+                ids.stream().map(id->new Object[]{target.id(),id,validFrom}).toList());
     }
 
     private List<Integer> omittedIds(ClassLink target,List<InputRow> sourceRows) {
@@ -378,6 +452,20 @@ public class RosterController {
     }
 
     private List<InputRow> parse(MultipartFile file) {
+        return readWorkbook(file,false).stream().map(this::resolveWorkbookStudent).toList();
+    }
+
+    private InputRow resolveWorkbookStudent(WorkbookRow row) {
+        if (row.code().isBlank() || row.code().length()>100) return new InputRow(row.row(),null,"Mã học sinh không hợp lệ.");
+        try {
+            Integer id=StudentCode.resolve(db,row.code());
+            return new InputRow(row.row(),id,id==null?"Không tìm thấy mã học sinh.":null);
+        } catch (ResponseStatusException error) {
+            return new InputRow(row.row(),null,error.getReason());
+        }
+    }
+
+    private List<WorkbookRow> readWorkbook(MultipartFile file,boolean multiClass) {
         if (file==null||file.isEmpty()||file.getSize()>2L*1024*1024) throw bad("Chọn tệp Excel khác rỗng, tối đa 2 MB.");
         String fileName=file.getOriginalFilename();
         if (fileName==null||!fileName.toLowerCase(Locale.ROOT).matches(".*\\.(xlsx|xls)$")) throw bad("Chỉ chấp nhận tệp .xlsx hoặc .xls.");
@@ -387,37 +475,30 @@ public class RosterController {
             Row title=sheet.getRow(sheet.getFirstRowNum());
             var formatter=new DataFormatter(Locale.ROOT);
             int column=-1;
+            int classColumn=-1;
             if (title!=null) {
                 for (var cell:title) {
                     String key=Normalizer.normalize(formatter.formatCellValue(cell),Normalizer.Form.NFD)
                             .toLowerCase(Locale.ROOT).replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]", "");
-                    if (Set.of("mshs","mahocsinh","mahocsinhnguon","studentid").contains(key)) { column=cell.getColumnIndex();break; }
+                    if (column<0 && Set.of("mshs","mahocsinh","mahocsinhnguon","studentid").contains(key)) column=cell.getColumnIndex();
+                    if (classColumn<0 && Set.of("lop","tenlop").contains(key)) classColumn=cell.getColumnIndex();
                 }
             }
             if (column<0) throw bad("Dòng tiêu đề cần cột Mã học sinh, MSHS hoặc student_id.");
-            if (sheet.getLastRowNum()-sheet.getFirstRowNum()>MAX_IMPORT_ROWS) throw bad("Tệp chỉ được có tối đa 500 dòng dữ liệu.");
-            var inputs=new ArrayList<InputRow>();
-            for (int i=sheet.getFirstRowNum()+1;i<=sheet.getLastRowNum();i++) {
-                Row row=sheet.getRow(i);
-                if (row==null||!row.iterator().hasNext()) continue;
+            if (multiClass && classColumn<0) throw bad("Dòng tiêu đề cần cột Lớp.");
+            var inputs=new ArrayList<WorkbookRow>();
+            for (Row row:sheet) {
+                if (row.getRowNum()==sheet.getFirstRowNum()) continue;
                 boolean hasContent=false;
                 for (var cell:row) if (!formatter.formatCellValue(cell).isBlank()) { hasContent=true;break; }
                 if (!hasContent) continue;
-                String code=formatter.formatCellValue(row.getCell(column)).trim();
-                if (code.isBlank() || code.length()>100) {
-                    inputs.add(new InputRow(i+1,null,"Mã học sinh không hợp lệ."));
-                    continue;
-                }
-                try {
-                    Integer id=StudentCode.resolve(db,code);
-                    inputs.add(new InputRow(i+1,id,id==null?"Không tìm thấy mã học sinh.":null));
-                } catch (ResponseStatusException ambiguous) {
-                    inputs.add(new InputRow(i+1,null,ambiguous.getReason()));
-                }
+                if (inputs.size()>=MAX_IMPORT_ROWS) throw bad("Tệp chỉ được có tối đa 500 dòng dữ liệu.");
+                String className=multiClass?formatter.formatCellValue(row.getCell(classColumn)).strip():"";
+                inputs.add(new WorkbookRow(row.getRowNum()+1,formatter.formatCellValue(row.getCell(column)).strip(),className));
             }
             if (inputs.isEmpty()) throw bad("Tệp Excel không có dòng học sinh.");
             return inputs;
-        } catch (IOException | IllegalArgumentException failure) {
+        } catch (IOException | IllegalArgumentException | EncryptedDocumentException | POIXMLException failure) {
             throw bad("Không đọc được bảng tính. Vui lòng kiểm tra định dạng tệp Excel.");
         }
     }

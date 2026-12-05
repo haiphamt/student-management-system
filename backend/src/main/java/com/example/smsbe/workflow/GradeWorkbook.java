@@ -119,6 +119,7 @@ public class GradeWorkbook {
         if (previewKey != null) grades.semester(grades.scope(classId, subjectId), true);
         Book book = load(classId, subjectId);
         if (!book.editable()) throw conflict("Chỉ nhập điểm Excel trong học kỳ đang mở và còn hạn nhập điểm.");
+        grades.requireNumericSubject(subjectId);
 
         List<Issue> issues = new ArrayList<>();
         List<DraftCell> cells = read(file, book, classId, subjectId, issues);

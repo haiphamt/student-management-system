@@ -36,6 +36,14 @@ public class SchoolResults {
     public record YearReport(int schoolYearId, String year, List<Classroom> classes, List<SubjectOption> subjects,
                              List<YearRow> rows, int total, int complete, int missing,
                              BigDecimal completionRate, BigDecimal average) { }
+    public record DecisionTotals(int confirmed, int good, int excellent, int promoted, int completed, int notPromoted) {
+        DecisionTotals plus(DecisionTotals other) {
+            return new DecisionTotals(confirmed+other.confirmed, good+other.good, excellent+other.excellent,
+                    promoted+other.promoted, completed+other.completed, notPromoted+other.notPromoted);
+        }
+    }
+    public record DecisionGroup(Integer grade, String className, DecisionTotals totals) { }
+    public record DecisionReport(List<DecisionGroup> classes, List<DecisionGroup> grades, DecisionTotals total) { }
     public record PupilOption(int id, String name, String className) {
         @JsonProperty("studentCode")
         public String studentCode() { return StudentCode.display(id); }
@@ -43,7 +51,8 @@ public class SchoolResults {
     public record PupilPage(List<PupilOption> content, long totalItems) { }
     public record SlipTerm(int semesterId, int term, String className) { }
     public record SubjectResult(String subjectId, String subjectName, BigDecimal semester1,
-                                BigDecimal semester2, BigDecimal annualAverage) { }
+                                BigDecimal semester2, BigDecimal annualAverage, String semester1Outcome,
+                                String semester2Outcome, String annualOutcome) { }
     public record Slip(int studentId, String studentCode, String studentName, int schoolYearId, String year,
                        Integer semesterId, List<SlipTerm> terms, List<SubjectResult> subjects) { }
 
@@ -119,6 +128,7 @@ public class SchoolResults {
                 """, (rs, i) -> new Classroom(rs.getInt(1), rs.getInt(2), rs.getString(3)), yearId);
         var terms = loadTerms(yearId, null, null);
         var subjects = subjectsOf(terms);
+        var scoredSubjects = subjects.stream().filter(subject -> !YearAssessmentController.commentSubject(subject.subjectName())).toList();
         if (subjectId != null && subjects.stream().noneMatch(s -> s.subjectId().equals(subjectId))) {
             throw bad("Môn học không được áp dụng trong năm học đã chọn.");
         }
@@ -134,14 +144,39 @@ public class SchoolResults {
             var counts = group.get(classroom);
             if (counts == null) return;
             BigDecimal average = subjectId == null ? null : yearAverage(terms, id, subjectId);
-            boolean complete = subjectId != null ? average != null : !subjects.isEmpty()
-                    && subjects.stream().allMatch(s -> yearAverage(terms, id, s.subjectId()) != null);
+            boolean complete = subjectId != null ? average != null : !scoredSubjects.isEmpty()
+                    && scoredSubjects.stream().allMatch(s -> yearAverage(terms, id, s.subjectId()) != null);
             counts.add(complete, average);
             overall.add(complete, average);
         });
         var rows = group.entrySet().stream().map(e -> e.getValue().row(e.getKey())).toList();
-        return new YearReport(yearId, year, classes, subjects, rows, overall.total, overall.complete,
+        return new YearReport(yearId, year, classes, scoredSubjects, rows, overall.total, overall.complete,
                 overall.total - overall.complete, overall.rate(), overall.average());
+    }
+
+    @Transactional(readOnly = true)
+    public DecisionReport decisions(int yearId, Integer gradeId, String className) {
+        access.requireStaff("REPORT_VIEW");
+        yearName(yearId);
+        var classes = db.query("""
+                SELECT g.grade,c.name,COUNT(*),
+                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.award'))='GOOD'),
+                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.award'))='EXCELLENT'),
+                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='PROMOTED'),
+                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='COMPLETED'),
+                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='NOT_PROMOTED')
+                FROM year_assessment_decision d JOIN class_term c ON c.id=d.class_term_id
+                JOIN grade g ON g.id=c.grade_id JOIN semester s ON s.id=c.semester_id
+                WHERE s.school_year_id=? AND s.term=1 AND (? IS NULL OR g.id=?) AND (? IS NULL OR c.name=?)
+                GROUP BY g.grade,c.name ORDER BY g.grade,c.name
+                """, (rs,n) -> new DecisionGroup(rs.getInt(1),rs.getString(2),
+                new DecisionTotals(rs.getInt(3),rs.getInt(4),rs.getInt(5),rs.getInt(6),rs.getInt(7),rs.getInt(8))),
+                yearId, gradeId, gradeId, className, className);
+        var grades = new LinkedHashMap<Integer,DecisionTotals>();
+        classes.forEach(row -> grades.merge(row.grade(), row.totals(), DecisionTotals::plus));
+        var total = grades.values().stream().reduce(new DecisionTotals(0,0,0,0,0,0), DecisionTotals::plus);
+        return new DecisionReport(classes, grades.entrySet().stream()
+                .map(entry -> new DecisionGroup(entry.getKey(),null,entry.getValue())).toList(), total);
     }
 
     @Transactional(readOnly = true)
@@ -162,10 +197,24 @@ public class SchoolResults {
         var slipTerms = terms.stream().filter(t -> t.roster().containsKey(studentId)).map(t -> new SlipTerm(
                 t.period().id(), t.period().term(), t.roster().get(studentId).classroom().className())).toList();
         if (slipTerms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Học sinh chưa có lớp trong kỳ báo cáo.");
+        var physicalEducation = new LinkedHashMap<Integer,String>();
+        db.query("""
+                SELECT s.term+1,a.outcome FROM student_subject_assessment a
+                JOIN semester_subject ss ON ss.id=a.semester_subject_id JOIN semester s ON s.id=ss.semester_id
+                WHERE s.school_year_id=? AND (? IS NULL OR s.id=?) AND a.student_id=?
+                  AND ss.is_active=TRUE AND ss.subject_id='GDTC'
+                  AND (s.status='CLOSED' OR s.grade_entry_deadline<=?)
+                """, rs -> { physicalEducation.put(rs.getInt(1),rs.getString(2)); },
+                yearId, semesterId, semesterId, studentId, LocalDateTime.now(SCHOOL_ZONE));
         var subjectResults = subjectsOf(terms).stream().map(s -> {
             BigDecimal first = score(terms, 1, studentId, s.subjectId());
             BigDecimal second = score(terms, 2, studentId, s.subjectId());
-            return new SubjectResult(s.subjectId(), s.subjectName(), first, second, annualAverage(first, second));
+            boolean pe = "GDTC".equals(s.subjectId());
+            String firstOutcome = pe ? physicalEducation.get(1) : null;
+            String secondOutcome = pe ? physicalEducation.get(2) : null;
+            String annualOutcome = firstOutcome == null || secondOutcome == null ? null : secondOutcome;
+            return new SubjectResult(s.subjectId(), s.subjectName(), first, second, annualAverage(first, second),
+                    firstOutcome, secondOutcome, annualOutcome);
         }).toList();
         return new Slip(studentId, StudentCode.display(studentId), name, yearId, year, semesterId, slipTerms, subjectResults);
     }
@@ -218,7 +267,7 @@ public class SchoolResults {
             roster.put(rs.getInt(1), new Placement(rs.getInt(2), new Classroom(rs.getInt(3), rs.getInt(4), rs.getString(5))));
         }, semesterId, studentId, studentId, at, at);
         var subjectById = new LinkedHashMap<Integer, SubjectOption>();
-        db.query("SELECT id,subject_id,subject_name FROM semester_subject WHERE semester_id=? ORDER BY subject_name,id", rs -> {
+        db.query("SELECT id,subject_id,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id", rs -> {
             subjectById.put(rs.getInt(1), new SubjectOption(rs.getString(2), rs.getString(3)));
         }, semesterId);
         var marks = new LinkedHashMap<GradeKey, List<Mark>>();

@@ -20,6 +20,12 @@ export type AnnualReport = ReportTotals & {
   rows: AnnualReportRow[];
 };
 
+export type DecisionTotals = {
+  confirmed: number; good: number; excellent: number; promoted: number; completed: number; notPromoted: number;
+};
+export type DecisionGroup = { grade: number; className: string | null; totals: DecisionTotals };
+export type DecisionReport = { classes: DecisionGroup[]; grades: DecisionGroup[]; total: DecisionTotals };
+
 export type ResultSlip = {
   studentId: number;
   studentCode: string;
@@ -34,6 +40,9 @@ export type ResultSlip = {
     semester1: number | null;
     semester2: number | null;
     annualAverage: number | null;
+    semester1Outcome: string | null;
+    semester2Outcome: string | null;
+    annualOutcome: string | null;
   }[];
 };
 
@@ -45,6 +54,10 @@ export function getResultPeriods() {
 
 export function getAnnualReport(schoolYearId: number, filters?: { gradeId?: number; className?: string; subjectId?: string }) {
   return read<AnnualReport>(`${base}/year`, { schoolYearId, ...filters });
+}
+
+export function getDecisionReport(schoolYearId: number, gradeId?: number, className?: string) {
+  return read<DecisionReport>(`${base}/year/decisions`, { schoolYearId, gradeId, className });
 }
 
 export function findResultStudents(schoolYearId: number, keyword: string) {

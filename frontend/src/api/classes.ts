@@ -1,6 +1,6 @@
 import client from "./client";
 import type { ClassTerm, ResponseWrapper } from "../types";
-import { create } from "./requests";
+import { create, downloadWorkbook } from "./requests";
 
 // term is passed to the backend as an integer (1 or 2).
 export async function getClassTerm(
@@ -64,3 +64,19 @@ export function previewRosterImport(classId: number, term: number, file: File) {
 }
 
 export const confirmRosterImport = (classId: number, term: number, studentIds: number[]) => create<ClassTerm>(`/v1/class/${classId}/terms/${term}/import/confirm`, { studentIds });
+
+export interface MultiRosterPreview {
+  rows: { row: number; studentCode: string; name: string | null; className: string; error: string | null }[];
+  valid: boolean;
+}
+
+export async function downloadMultiRosterTemplate() {
+  const { data } = await client.get<Blob>("/v1/class/roster-import/template", { responseType: "blob" });
+  downloadWorkbook(data, "Mau_xep_nhieu_lop.xlsx");
+}
+
+export function importMultiRoster(semesterId: number, file: File, action: "preview" | "confirm") {
+  const form = new FormData();
+  form.append("file", file);
+  return create<MultiRosterPreview>(`/v1/class/roster-import/${action}?semesterId=${semesterId}`, form);
+}

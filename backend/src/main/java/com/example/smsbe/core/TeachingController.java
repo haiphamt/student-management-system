@@ -62,7 +62,7 @@ public class TeachingController {
         }
         int semester=one(db,"SELECT semester_id FROM class_term WHERE id=?",(r,n)->r.getInt(1),"lớp",body.classTermId());
         SchoolController.requireEditable(SchoolController.findSemester(db,semester,true));
-        if (one(db,"SELECT semester_id FROM semester_subject WHERE id=?",(r,n)->r.getInt(1),"môn học theo học kỳ",body.semesterSubjectId())!=semester) {
+        if (one(db,"SELECT semester_id FROM semester_subject WHERE id=? AND is_active=TRUE",(r,n)->r.getInt(1),"môn học theo học kỳ",body.semesterSubjectId())!=semester) {
             throw bad("Môn và lớp phải thuộc cùng học kỳ.");
         }
         teacher(body.teacherUserId());

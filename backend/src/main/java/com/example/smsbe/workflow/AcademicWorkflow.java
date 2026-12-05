@@ -85,8 +85,8 @@ public class AcademicWorkflow {
                 ? db.queryForList("SELECT id,semester_id semesterId,name FROM class_term c WHERE EXISTS(" + teaching + "ta.class_term_id=c.id) ORDER BY name", actor.id())
                 : db.queryForList("SELECT id,semester_id semesterId,name FROM class_term ORDER BY name");
         var subjects = teacher
-                ? db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject s WHERE EXISTS(" + teaching + "ta.semester_subject_id=s.id) ORDER BY name", actor.id())
-                : db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject ORDER BY name");
+                ? db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject s WHERE is_active=TRUE AND subject_id<>'GDTC' AND EXISTS(" + teaching + "ta.semester_subject_id=s.id) ORDER BY name", actor.id())
+                : db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject WHERE is_active=TRUE AND subject_id<>'GDTC' ORDER BY name");
         var assignments = teacher ? db.queryForList("""
                 SELECT class_term_id classTermId,semester_subject_id semesterSubjectId
                 FROM teaching_assignment WHERE teacher_user_id=? AND is_active=TRUE
@@ -159,6 +159,7 @@ public class AcademicWorkflow {
         access.requireTeaching(actor, input.classTermId(), input.semesterSubjectId());
         Semester semester = semester(semesterId, true);
         openForGrades(semester);
+        requireNumericSubject(input.semesterSubjectId());
         if (input.columnNo()<=0 || input.assessedOn()==null || input.assessedOn().isBefore(semester.starts())
                 || input.assessedOn().isAfter(semester.ends())) throw bad("Chọn số cột và ngày kiểm tra trong học kỳ.");
         var type = one("SELECT name,weight FROM score_type WHERE id=? AND is_active=TRUE", (rs,i) ->
@@ -348,6 +349,14 @@ public class AcademicWorkflow {
                 SELECT ct.semester_id FROM class_term ct JOIN semester_subject ms ON ms.semester_id=ct.semester_id
                 WHERE ct.id=? AND ms.id=?
                 """,(rs,n)->rs.getInt(1),classId,subjectId);
+    }
+
+    void requireNumericSubject(int subjectId) {
+        String code = db.queryForList("SELECT subject_id FROM semester_subject WHERE id=? AND is_active=TRUE", String.class,
+                subjectId).stream().findFirst().orElseThrow(() -> bad("Môn học đã lưu trữ trong học kỳ này."));
+        if ("GDTC".equals(code)) {
+            throw bad("Môn này được đánh giá bằng nhận xét. Hãy nhập kết quả Đạt hoặc Chưa đạt.");
+        }
     }
 
     Semester semester(int id, boolean lock) {

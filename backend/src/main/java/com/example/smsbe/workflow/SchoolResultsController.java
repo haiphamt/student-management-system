@@ -28,6 +28,12 @@ public class SchoolResultsController {
         return ok(results.report(schoolYearId, gradeId, className, subjectId));
     }
 
+    @GetMapping("/year/decisions")
+    public ResponseWrapper<SchoolResults.DecisionReport> decisions(@RequestParam int schoolYearId,
+            @RequestParam(required = false) Integer gradeId, @RequestParam(required = false) String className) {
+        return ok(results.decisions(schoolYearId, gradeId, className));
+    }
+
     @GetMapping("/students")
     public ResponseWrapper<SchoolResults.PupilPage> pupils(@RequestParam int schoolYearId,
             @RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "0") int page,

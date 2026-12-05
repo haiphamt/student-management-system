@@ -1,6 +1,6 @@
-import { Alert, Button, Col, Empty, Row, Select, Table, Typography, type TableColumnsType } from "antd";
+import { Alert, Button, Col, Empty, Row, Segmented, Select, Space, Table, Typography, type TableColumnsType } from "antd";
 import { useCallback, useState } from "react";
-import { getAnnualReport, getResultPeriods, type AnnualReportRow } from "../api/yearResults";
+import { getAnnualReport, getDecisionReport, getResultPeriods, type AnnualReportRow, type DecisionGroup, type DecisionTotals } from "../api/yearResults";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 
@@ -66,9 +66,9 @@ export default function AnnualReportPage() {
               .map((item) => ({ value: keyForRoom(item), label: item.className }))} onChange={setRoom} />
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <label htmlFor="year-report-subject">Môn học</label>
+          <label htmlFor="year-report-subject">Môn có điểm số</label>
           <Select id="year-report-subject" style={{ width: "100%" }} value={subject} allowClear disabled={yearId == null}
-            placeholder="Tất cả môn học" loading={base.loading}
+            placeholder="Tất cả môn có điểm số" loading={base.loading}
             options={base.value?.subjects.map((item) => ({ value: item.subjectId, label: item.subjectName }))}
             onChange={setSubject} />
         </Col>
@@ -84,6 +84,7 @@ export default function AnnualReportPage() {
         {filterClass && <> · Lớp <strong>{filterClass}</strong></>}
         {subjectName && <> · Môn <strong>{subjectName}</strong></>}
       </Typography.Paragraph>}
+      <Typography.Title level={4} style={{ marginTop: 0 }}>Dữ liệu điểm hai học kỳ</Typography.Title>
       <Table<AnnualReportRow> rowKey={keyForRoom} columns={columns} dataSource={rows} loading={report.loading}
         size="small" pagination={false} scroll={{ x: subject == null ? 560 : 680 }}
         locale={{ emptyText: "Chưa có dữ liệu tổng kết trong phạm vi đã chọn" }}
@@ -96,8 +97,52 @@ export default function AnnualReportPage() {
           {subject != null && <Table.Summary.Cell index={6} align="right">{displayAverage(report.value.average)}</Table.Summary.Cell>}
         </Table.Summary.Row> : null} />
       {rows.length > 0 && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-        Mỗi học sinh được tính một lần theo lớp ở học kỳ gần nhất có dữ liệu. Đủ dữ liệu khi có kết quả đã chốt ở cả hai học kỳ cho {subject == null ? "tất cả môn áp dụng" : "môn đang chọn"}.
+        Mỗi học sinh được tính một lần theo lớp ở học kỳ gần nhất có dữ liệu. Đủ dữ liệu khi có điểm đã chốt ở cả hai học kỳ cho {subject == null ? "tất cả môn có điểm số" : "môn đang chọn"}.
       </Typography.Paragraph>}
+      {subject == null && <ConfirmedSummary yearId={yearId} gradeId={filterGrade} className={filterClass} />}
     </div>}
   </PageCard>;
+}
+
+const metrics = [
+  { label: "Xuất sắc", key: "excellent" }, { label: "Giỏi", key: "good" },
+  { label: "Lên lớp", key: "promoted" }, { label: "Hoàn thành chương trình", key: "completed" },
+  { label: "Không đủ điều kiện", key: "notPromoted" },
+] as const;
+
+function countWithRate(total: DecisionTotals, metric: (typeof metrics)[number]["key"]) {
+  const count = total[metric];
+  return <>{count} <Typography.Text type="secondary">({displayRate(count * 100 / total.confirmed)})</Typography.Text></>;
+}
+
+function ConfirmedSummary({ yearId, gradeId, className }: { yearId: number; gradeId?: number; className?: string }) {
+  const [group, setGroup] = useState<"classes" | "grades">("classes");
+  const load = useCallback(() => getDecisionReport(yearId, gradeId, className), [yearId, gradeId, className]);
+  const report = useRemote(load, "Không tải được kết quả xét cuối năm");
+  const grouping = className ? "classes" : group;
+  const rows = report.value?.[grouping] ?? [];
+  const total = report.value?.total;
+  const columns: TableColumnsType<DecisionGroup> = [
+    { title: grouping === "classes" ? "Lớp" : "Khối", render: (_, row) => row.className ?? `Khối ${row.grade}` },
+    { title: "Đã xác nhận", align: "right", render: (_, row) => row.totals.confirmed },
+    ...metrics.map(({ label, key }) => ({ title: label, align: "right" as const, render: (_: unknown, row: DecisionGroup) => countWithRate(row.totals, key) })),
+  ];
+
+  return <section aria-label="Kết quả xét cuối năm đã xác nhận" style={{ marginTop: 24 }}>
+    <Space wrap size={[16, 8]} style={{ marginBottom: 8 }}>
+      <Typography.Title level={4} style={{ margin: 0 }}>Kết quả xét cuối năm đã xác nhận</Typography.Title>
+      {!className && !report.error && <Segmented className="print-hide" aria-label="Nhóm kết quả xét cuối năm"
+        value={group} onChange={setGroup} options={[{ label: "Theo lớp", value: "classes" }, { label: "Theo khối", value: "grades" }]} />}
+    </Space>
+    <Typography.Paragraph type="secondary">Tỷ lệ tính trên số học sinh đã xác nhận kết quả trong phạm vi đang xem. Mỗi học sinh được tính theo danh hiệu đã ghi.</Typography.Paragraph>
+    {report.error ? <Alert type="error" title={report.error} /> :
+      <Table<DecisionGroup> rowKey={(row) => `${row.grade}:${row.className ?? ""}`} size="small"
+        columns={columns} loading={report.loading} dataSource={rows} pagination={false} scroll={{ x: 770 }}
+        locale={{ emptyText: "Chưa có kết quả đã xác nhận trong phạm vi đã chọn" }}
+        summary={() => total != null && total.confirmed > 0 ? <Table.Summary.Row>
+          <Table.Summary.Cell index={0}><strong>{gradeId == null && className == null ? "Toàn trường" : "Tổng cộng"}</strong></Table.Summary.Cell>
+          <Table.Summary.Cell index={1} align="right">{total.confirmed}</Table.Summary.Cell>
+          {metrics.map(({ key }, index) => <Table.Summary.Cell index={index + 2} key={key} align="right">{countWithRate(total, key)}</Table.Summary.Cell>)}
+        </Table.Summary.Row> : null} />}
+  </section>;
 }

@@ -241,7 +241,7 @@ public class SchoolController {
     ResponseWrapper<List<SemesterSubject>> semesterSubjects(@PathVariable int semesterId) {
         access.require("SCHOOL_VIEW");
         findSemester(db,semesterId,false);
-        return data(db.query("SELECT * FROM semester_subject WHERE semester_id=? ORDER BY subject_name,id",SUBJECT,semesterId));
+        return data(db.query("SELECT * FROM semester_subject WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id",SUBJECT,semesterId));
     }
 
     @PostMapping("/semesters/{semesterId}/subjects")

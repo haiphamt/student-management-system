@@ -24,13 +24,23 @@ Giáo vụ dùng **Học sinh → Nhập hồ sơ học sinh từ Excel** để 
 
 ## Sử dụng
 
-1. Mở **Danh sách lớp** để xem sĩ số theo năm học và học kỳ, hoặc **Danh sách học sinh** để xem hồ sơ. Màn hình **Lập danh sách lớp** hỗ trợ nhập Excel theo mã học sinh đã có và sao chép danh sách sang học kỳ khác.
-2. Giáo viên mở điểm Toán của lớp được phân công. Có thể thêm cột điểm, nhập nháp và chốt khi đã nhập đủ. Để đổi điểm đã chốt, gửi đơn có lý do.
+1. Mở **Danh sách lớp** để xem sĩ số theo năm học và học kỳ, hoặc **Danh sách học sinh** để lọc và xuất danh sách Excel. Trong **Lập danh sách lớp**, dùng **Xếp nhiều lớp từ Excel** để xếp học sinh đã có hồ sơ theo MSHS. Có thể sao chép danh sách sang học kỳ khác.
+2. Giáo viên mở **Bảng điểm môn học**, chọn học kỳ, lớp và môn được phân công. Có thể nhập tay hoặc dùng Excel. Để đổi điểm đã chốt, gửi đề nghị sửa điểm có lý do.
 3. Giáo vụ duyệt đơn. Điểm mới và lịch sử xuất hiện trong bảng điểm. Học sinh thấy điểm đã chốt của mình.
-4. Mở **Tổng kết môn (BM5.1)** hoặc **Tổng kết học kỳ (BM5.2)** để xem sĩ số, số đạt, tỷ lệ đạt và số học sinh chưa đủ điểm. Có thể phát hành khi đã đủ điểm chốt. Nếu phát hành lại sau khi duyệt sửa điểm, bản mới liên kết với các lần sửa có ảnh hưởng.
+4. Mở **Tổng kết môn (BM5.1)** hoặc **Tổng kết học kỳ (BM5.2)** để xem sĩ số, số đạt, tỷ lệ đạt và số học sinh còn thiếu điểm. Có thể phát hành sau khi đóng nhập điểm. Nếu phát hành lại sau khi duyệt sửa điểm, bản mới liên kết với các lần sửa có ảnh hưởng.
+5. Trong **Đánh giá và xét cuối năm**, tab **Theo kết quả học tập** tổng hợp kết quả môn và danh hiệu theo học tập. Ban giám hiệu dùng tab **Xét lên lớp và xác nhận** để xử lý quyết định cuối năm. Giáo vụ và học sinh có thể mở **Phiếu kết quả học tập** để in hoặc lưu PDF theo quyền của mình.
+
+### Nhập và xuất điểm Excel
+
+1. Trong **Bảng điểm môn học**, tạo các cột kiểm tra cần nhập rồi bấm **Xuất Excel** để lấy đúng MSHS, tên cột và phạm vi lớp, môn.
+2. Điền điểm dạng số từ 0 đến 10, tối đa hai chữ số thập phân. Giữ nguyên tên cột, MSHS và trang **Phạm vi**. Ô bỏ trống sẽ giữ giá trị hiện tại trên hệ thống.
+3. Chọn lại đúng bảng điểm, bấm **Nhập Excel**, tải tệp lên và kiểm tra kết quả xem trước. Xác nhận nhập sau khi xử lý các lỗi được báo theo dòng và ô Excel.
+4. Chốt cột khi đã nhập đủ điểm cho học sinh thuộc lớp vào ngày kiểm tra. Nếu đã đặt hạn nhập điểm, bảng điểm hết hạn theo cấu hình học kỳ.
+
+**Giáo dục thể chất** ghi kết quả **Đạt** hoặc **Chưa đạt** ở mục **Môn đánh giá bằng nhận xét** trong **Công tác chủ nhiệm**. Phiếu kết quả học tập hiển thị nhận xét sau khi kết thúc nhập điểm.
 
 ## CSDL
 
-Flyway tạo 21 bảng từ migration trong `backend/src/main/resources/db/migration`. [DBML](docs/schema.dbml) mô tả các bảng và quan hệ. `score_type` là danh mục loại kiểm tra dùng chung. `semester_subject` xác định môn được nhập điểm theo kỳ. Một cột điểm lưu tên và hệ số lúc được tạo.
+Flyway tạo và cập nhật cấu trúc dữ liệu từ migration trong `backend/src/main/resources/db/migration`. [DBML](docs/schema.dbml) mô tả nhóm bảng nền tảng. `score_type` là danh mục loại kiểm tra dùng chung. `semester_subject` xác định môn áp dụng theo kỳ. Các cột điểm lưu tên và hệ số tại thời điểm tạo. Dữ liệu điểm của môn được lưu trữ vẫn dùng để tra cứu lịch sử.
 
 Dùng `docker compose down` để dừng. Volume `mysql-operational-data` giữ dữ liệu qua các lần chạy. Tệp Excel chứa hồ sơ và thông tin đăng nhập cục bộ được lưu ngoài kho mã nguồn.

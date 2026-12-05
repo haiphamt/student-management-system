@@ -1,5 +1,5 @@
 import client from "./client";
-import { read } from "./requests";
+import { downloadWorkbook, read } from "./requests";
 import type {
   PageWrapper,
   ResponseWrapper,
@@ -29,21 +29,28 @@ export function searchStudentResults(params: { schoolYearId: number; page: numbe
   return read<{ content: StudentResult[]; totalItems: number }>("/v1/workflow/students/search", params);
 }
 
-export async function getStudents(params: {
-  page?: number;
-  size?: number;
+export interface StudentFilters {
   keyword?: string;
   classTermId?: number;
   semesterId?: number;
   gender?: Student["gender"];
   birthYear?: number;
   sortBy?: StudentSort;
-}): Promise<PageWrapper<Student>> {
+  status?: Student["status"];
+  unassigned?: boolean;
+}
+
+export async function getStudents(params: StudentFilters & { page?: number; size?: number }): Promise<PageWrapper<Student>> {
   const { data } = await client.get<ResponseWrapper<PageWrapper<Student>>>(
     "/v1/student",
     { params }
   );
   return data.data;
+}
+
+export async function exportStudents(params: StudentFilters) {
+  const { data } = await client.get<Blob>("/v1/student/export", { params, responseType: "blob" });
+  downloadWorkbook(data, "Danh_sach_hoc_sinh.xlsx");
 }
 
 export async function getStudentById(id: number): Promise<Student> {

@@ -235,7 +235,7 @@ public class AcademicReports {
 
 
     private List<Subject> subjects(int semesterId, Integer subjectId) {
-        return db.query("SELECT id,weight FROM semester_subject WHERE semester_id=? AND (? IS NULL OR id=?)",
+        return db.query("SELECT id,weight FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND subject_id<>'GDTC' AND (? IS NULL OR id=?)",
                 (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2)),semesterId,subjectId,subjectId);
     }
 

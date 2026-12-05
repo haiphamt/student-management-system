@@ -9,6 +9,8 @@ import PageCard from "../components/PageCard";
 import StatusNotice from "../components/StatusNotice";
 import { useRemote } from "../components/useRemote";
 import PromotionDialog from "./PromotionDialog";
+import AnnualDecisionDialog, { type AnnualSubject, type IndividualReview } from "./AnnualDecisionDialog";
+import { awards, levels, results, schoolDateTime } from "./school/annualDecisionLabels";
 
 interface Classroom {
   id: number; yearId: number; year: string; term: number; name: string;
@@ -22,19 +24,24 @@ interface Decision {
   conduct: string | null; learning: string | null; award: string | null; result: string; missing: string[];
   needsConduct: boolean; retakes: { id: string; name: string; numerical: boolean }[];
 }
-interface Assessment { rows: Decision[]; closed: boolean; confirmed: boolean; confirmedAt: string | null }
+interface Assessment {
+  rows: Decision[]; closed: boolean; confirmed: boolean; confirmedAt: string | null;
+  revisions: Record<number, number>; subjects: AnnualSubject[];
+  exemptions: Record<number, string[]>; individual: Record<number, IndividualReview>;
+}
+interface AcademicRow {
+  id: number; code: string; name: string; learning: keyof typeof levels | null;
+  award: keyof typeof awards | null; missing: string[];
+}
 interface Recheck { conduct?: string; scores?: Record<string, number>; outcomes?: Record<string, string> }
 
 const path = "/v1/homeroom";
 const catalogLoad = () => read<Catalog>(path);
 const labels: Record<string, string> = {
   PRESENT: "Có mặt", EXCUSED: "Nghỉ có phép", UNEXCUSED: "Nghỉ không phép",
-  GOOD: "Tốt", FAIR: "Khá", PASS: "Đạt", FAIL: "Chưa đạt", EXEMPT: "Miễn",
-  PROMOTED: "Được lên lớp", COMPLETED: "Hoàn thành chương trình", NOT_PROMOTED: "Không đủ điều kiện",
+  ...levels, EXEMPT: "Miễn", ...results,
   REVIEW: "Cần đánh giá lại", PENDING: "Thiếu dữ liệu",
 };
-const awards: Record<string, string> = { GOOD: "Học sinh Giỏi", EXCELLENT: "Học sinh Xuất sắc" };
-const schoolDateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 const perPupil = [
   { title: "MSHS", dataIndex: "code", width: 110 }, { title: "Họ và tên", dataIndex: "name", width: 200 },
 ];
@@ -65,12 +72,39 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
     </Row>
     {!room && !catalog.loading && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={rooms.length ? "Chọn lớp để xem danh sách học sinh" : "Chưa có lớp trong phạm vi phụ trách"} />}
-    {room && (annual ? <AnnualReview key={room.id} room={room} confirm={can(actor, "YEAR_ASSESS_CONFIRM")}
-      promote={can(actor, "ROSTER_WRITE")} />
+    {room && (annual ? <Tabs key={room.id} destroyOnHidden items={[
+      { key: "learning", label: "Theo kết quả học tập", children: <AnnualLearning roomId={room.id} /> },
+      { key: "decision", label: "Xét lên lớp và xác nhận",
+        children: <AnnualReview room={room} confirm={can(actor, "YEAR_ASSESS_CONFIRM")} promote={can(actor, "ROSTER_WRITE")} /> },
+    ]} />
       : <RoomDesk key={room.id} room={room} teachers={catalog.value?.teachers ?? []} teacher={teacher}
         manage={can(actor, "TEACHING_WRITE")} rosterWrite={can(actor, "ROSTER_WRITE")} gradeWrite={can(actor, "GRADE_WRITE")}
         onChange={() => refresh((previous) => previous + 1)} />)}
   </PageCard>;
+}
+
+function AnnualLearning({ roomId }: { roomId: number }) {
+  const load = useCallback(() => read<{ rows: AcademicRow[]; closed: boolean }>(`${path}/${roomId}/year-assessment/learning`), [roomId]);
+  const review = useRemote(load, "Không tải được kết quả học tập cả năm");
+  const rows = review.value?.rows ?? [];
+  const columns: ColumnsType<AcademicRow> = [...perPupil,
+    { title: "Kết quả học tập", dataIndex: "learning", render: (level: AcademicRow["learning"]) => level ? levels[level] : "Chờ kết quả" },
+    { title: "Danh hiệu theo học tập", dataIndex: "award", render: (award: AcademicRow["award"]) => award ? awards[award] : "–" },
+    { title: "Môn cần bổ sung", render: (_, row) => row.missing.join(", ") || "–" },
+  ];
+  return <>
+    {review.error && <Alert type="error" title={review.error} style={{ marginBottom: 12 }} />}
+    {review.value && <p style={{ marginBottom: 12 }}>
+      {review.value.closed ? "Tổng hợp theo kết quả môn học." : "Kết quả dự kiến. Hai học kỳ chưa đóng đầy đủ."}
+    </p>}
+    {rows.length > 0 && <Space wrap size={16} style={{ marginBottom: 12 }}>
+      <span>Đủ kết quả <strong>{rows.filter((row) => row.learning != null).length}/{rows.length}</strong></span>
+      <span>Xuất sắc <strong>{rows.filter((row) => row.award === "EXCELLENT").length}</strong></span>
+      <span>Giỏi <strong>{rows.filter((row) => row.award === "GOOD").length}</strong></span>
+    </Space>}
+    <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={rows} scroll={{ x: 650 }}
+      locale={{ emptyText: "Chưa có học sinh để tổng hợp" }} />
+  </>;
 }
 
 function RoomDesk({ room, teachers, teacher, manage, rosterWrite, gradeWrite, onChange }: {
@@ -176,6 +210,7 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
   const [checked, setChecked] = useState(false);
   const [working, setWorking] = useState(false);
   const [recheck, setRecheck] = useState<Decision>();
+  const [edited, setEdited] = useState<Decision>();
   const [promotionOpen, setPromotionOpen] = useState(false);
   const [messages, holder] = message.useMessage();
   const endpoint = `${path}/${room.id}/year-assessment`;
@@ -188,11 +223,17 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
     { title: "Rèn luyện", dataIndex: "conduct", render: (value) => labels[value] ?? "–" },
     { title: "Học tập", dataIndex: "learning", render: (value) => labels[value] ?? "–" },
     { title: "Kết quả xét", dataIndex: "result", render: (value) => <Tag color={value === "REVIEW" || value === "NOT_PROMOTED" ? "red" : "default"}>{labels[value]}</Tag> },
-    { title: "Danh hiệu", dataIndex: "award", render: (value) => awards[value] ?? "–" },
-    { title: "Dữ liệu cần bổ sung", dataIndex: "missing", width: 220, render: (items: string[]) => items.join(", ") || "–" },
+    { title: "Danh hiệu", dataIndex: "award", render: (value: keyof typeof awards | null) => value == null ? "–" : awards[value] },
+    { title: "Đối chiếu", width: 220, render: (_, row) => row.missing.join(", ") ||
+      (result?.exemptions[row.id]?.length ? `Miễn theo kế hoạch cá nhân: ${result.subjects
+        .filter((item) => result.exemptions[row.id].includes(item.subjectId)).map((item) => item.subjectName).join(", ")}` : "–") },
   ];
-  if (confirm && result?.closed && !result.confirmed) columns.push({ title: "Thao tác", render: (_, row) => row.result === "REVIEW"
-    ? <Button type="link" onClick={() => setRecheck(row)}>Ghi đánh giá lại</Button> : "–" });
+  if (confirm && result?.closed) columns.push({ title: "Thao tác", render: (_, row) => result.confirmed
+    ? <Button type="link" size="small" onClick={() => setEdited(row)}>{result.revisions[row.id] > 0 ? "Điều chỉnh và lịch sử" : "Điều chỉnh"}</Button>
+    : <Space size={2} direction="vertical">
+      {row.result === "REVIEW" && <Button type="link" size="small" onClick={() => setRecheck(row)}>Ghi đánh giá lại</Button>}
+      <Button type="link" size="small" onClick={() => setEdited(row)}>Xét theo kế hoạch cá nhân</Button>
+    </Space> });
   async function submit() {
     setWorking(true);
     try {
@@ -219,6 +260,11 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
       {!result.closed && <span>Chỉ xác nhận sau khi đóng hai học kỳ.</span>}
     </Space>}
     <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={result?.rows ?? []} scroll={{ x: "max-content" }} />
+    {edited && result && <AnnualDecisionDialog
+      {...(result.confirmed ? { mode: "correction", revision: result.revisions[edited.id] }
+        : { mode: "individual", subjects: result.subjects, marked: result.exemptions[edited.id] ?? [], plan: result.individual[edited.id] })}
+      endpoint={`${endpoint}/${edited.id}`} pupil={edited} onClose={() => setEdited(undefined)}
+      onSave={(text) => { setEdited(undefined); refresh((previous) => previous + 1); messages.success(text); }} />}
     {promotionOpen && <PromotionDialog classId={room.id} onClose={() => setPromotionOpen(false)} onComplete={(total) => {
       setPromotionOpen(false);
       messages.success(total ? `Đã xếp lớp năm sau cho ${total} học sinh` : "Các học sinh đã có lớp trong năm học kế tiếp");
