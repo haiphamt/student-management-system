@@ -1,10 +1,11 @@
-import { Alert, Button, Form, Input, message } from "antd";
-import { LockOutlined, UserOutlined } from "@ant-design/icons";
-import { useState } from "react";
+import { Alert, Button, Checkbox, Form, Input, message, type InputRef } from "antd";
+import { CloseOutlined, LockOutlined, UserOutlined } from "@ant-design/icons";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { changeInitialPassword, login, type LoginRequest, type TokenResponse } from "../api/auth";
 import { problem } from "../api/requests";
 import { useSession } from "../auth/context";
+import { offerPasswordSave, recentLogins, updateRecentLogins } from "../auth/recentLogins";
 
 interface InitialPasswordFields {
   password: string;
@@ -15,12 +16,18 @@ interface InitialPasswordFields {
 export default function LoginPage() {
   const navigate = useNavigate();
   const { start, end } = useSession();
+  const [form] = Form.useForm<LoginRequest>();
+  const passwordRef = useRef<InputRef>(null);
+  const [recent, setRecent] = useState(recentLogins);
+  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [pendingUsername, setPendingUsername] = useState<string>();
   const [messageApi, contextHolder] = message.useMessage();
 
-  const openSession = ({ token, user }: TokenResponse, success: string) => {
+  const openSession = ({ token, user }: TokenResponse, password: string, success: string) => {
     start(token, user);
+    updateRecentLogins(user.username, remember);
+    if (remember) void offerPasswordSave(user.username, password);
     messageApi.success(success);
     navigate("/", { replace: true });
   };
@@ -33,7 +40,7 @@ export default function LoginPage() {
         end();
         setPendingUsername(values.username.trim());
       } else {
-        openSession(session, "Đăng nhập thành công");
+        openSession(session, values.password, "Đăng nhập thành công");
       }
     } catch (err: unknown) {
       messageApi.error(problem(err, "Tên đăng nhập hoặc mật khẩu không đúng"));
@@ -47,7 +54,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const session = await changeInitialPassword({ username: pendingUsername, password, newPassword });
-      openSession(session, "Đã đổi mật khẩu");
+      openSession(session, newPassword, "Đã đổi mật khẩu");
     } catch (err: unknown) {
       messageApi.error(problem(err, "Không đổi được mật khẩu"));
     } finally {
@@ -68,13 +75,14 @@ export default function LoginPage() {
             onFinish={onPasswordChange}
             disabled={loading}
           >
+            <input type="hidden" name="username" autoComplete="username" value={pendingUsername} />
             <Alert type="info" showIcon title="Đổi mật khẩu lần đầu để vào hệ thống." style={{ marginBottom: 16 }} />
             <Form.Item
               name="password"
               label="Mật khẩu ban đầu"
               rules={[{ required: true, message: "Nhập mật khẩu ban đầu" }]}
             >
-              <Input.Password autoComplete="current-password" />
+              <Input.Password name="password" autoComplete="current-password" />
             </Form.Item>
             <Form.Item
               name="newPassword"
@@ -91,7 +99,7 @@ export default function LoginPage() {
                 },
               ]}
             >
-              <Input.Password autoComplete="new-password" />
+              <Input.Password name="new-password" autoComplete="new-password" />
             </Form.Item>
             <Form.Item
               name="confirmation"
@@ -106,27 +114,30 @@ export default function LoginPage() {
                 }),
               ]}
             >
-              <Input.Password autoComplete="new-password" />
+              <Input.Password name="confirmation" autoComplete="new-password" />
             </Form.Item>
             <Button type="primary" htmlType="submit" block loading={loading}>Đổi mật khẩu</Button>
             <Button type="link" block onClick={() => setPendingUsername(undefined)}>Quay lại đăng nhập</Button>
           </Form>
         ) : <Form
           key="login"
+          form={form}
           name="login"
           layout="vertical"
           requiredMark={false}
           onFinish={onFinish}
-          autoComplete="off"
+          autoComplete="on"
         >
           <Form.Item
             name="username"
             rules={[{ required: true, message: "Vui lòng nhập tên đăng nhập" }]}
           >
             <Input
+              name="username"
               aria-label="Tên đăng nhập"
               autoComplete="username"
-              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
               prefix={<UserOutlined />}
               placeholder="Tên đăng nhập"
             />
@@ -134,9 +145,12 @@ export default function LoginPage() {
 
           <Form.Item
             name="password"
+            style={{ marginBottom: 12 }}
             rules={[{ required: true, message: "Vui lòng nhập mật khẩu" }]}
           >
             <Input.Password
+              ref={passwordRef}
+              name="password"
               aria-label="Mật khẩu"
               autoComplete="current-password"
               prefix={<LockOutlined />}
@@ -144,18 +158,47 @@ export default function LoginPage() {
             />
           </Form.Item>
 
-          <Form.Item>
-            <Button type="primary" htmlType="submit" block loading={loading}>
-              Đăng nhập
-            </Button>
-          </Form.Item>
+          <Checkbox checked={remember} disabled={loading} onChange={(e) => setRemember(e.target.checked)}
+            style={{ marginBottom: 16 }}>Nhớ tên đăng nhập trên máy này</Checkbox>
+          <Button type="primary" htmlType="submit" block loading={loading}>
+            Đăng nhập
+          </Button>
         </Form>}
+        {!pendingUsername && recent.length > 0 && (
+          <section aria-label="Tài khoản gần đây" style={styles.recent}>
+            <div style={{ fontSize: 13, color: "#525b66", marginBottom: 4 }}>Tài khoản gần đây</div>
+            {recent.map((username) => (
+              <div style={{ display: "flex", gap: 4 }} key={username}>
+                <Button type="text" disabled={loading} style={styles.account} icon={<UserOutlined />} aria-label={username}
+                  onClick={() => {
+                    if (form.getFieldValue("username") !== username) form.setFieldsValue({ username, password: "" });
+                    passwordRef.current?.focus();
+                  }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{username}</span>
+                </Button>
+                <Button type="text" disabled={loading} icon={<CloseOutlined />} aria-label={`Quên tên đăng nhập ${username}`}
+                  title="Quên tên đăng nhập trên máy này" onClick={() => setRecent(updateRecentLogins(username, false))} />
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     </main>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
+  recent: {
+    marginTop: 20,
+    paddingTop: 12,
+    borderTop: "1px solid #e5e7eb",
+  },
+  account: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "flex-start",
+    paddingInline: 4,
+  },
   page: {
     minHeight: "100dvh",
     padding: "24px 16px",
@@ -167,6 +210,7 @@ const styles: Record<string, React.CSSProperties> = {
   card: {
     width: "100%",
     maxWidth: 400,
+    minWidth: 0,
     background: "#ffffff",
     borderRadius: 8,
     padding: 24,
