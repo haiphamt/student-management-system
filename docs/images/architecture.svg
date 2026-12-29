@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="260" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" role="img" aria-labelledby="architecture-title architecture-desc" id="architecture-root">
+<title id="architecture-title">Kiến trúc StudentAtlas</title>
+<desc id="architecture-desc">Giao diện React gửi yêu cầu qua Nginx trên máy hoặc Vercel trên mạng đến API Spring Boot, mỗi môi trường dùng một cơ sở dữ liệu MySQL riêng.</desc>
+<defs>
+      <style>#architecture-root text { font:16px 'Segoe UI',Arial,sans-serif;fill:#172436;text-anchor:middle }
+      #architecture-root .group { font-size:17px;text-anchor:start }
+      #architecture-root .note { font-size:14px;fill:#45586e }
+      #architecture-root .rule { stroke:#c6d0dc;stroke-width:1 }
+      #architecture-root .box { stroke:#66778b;stroke-width:1;fill:white }
+      #architecture-root .wire { stroke:#48596d;stroke-width:1.25;marker-end:url(#architecture-arrow) }
+      #architecture-root .label { font:14px Consolas,monospace;fill:#364861 }</style>
+  <marker id="architecture-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#48596d"/></marker>
+  <style>
+    text{font:16px 'Segoe UI',Arial,sans-serif;fill:#172436;text-anchor:middle}
+    .group{font-size:17px;text-anchor:start}
+    .note{font-size:14px;fill:#45586e}
+    .rule{stroke:#c6d0dc;stroke-width:1}
+    .box{stroke:#66778b;stroke-width:1;fill:white}
+    .wire{stroke:#48596d;stroke-width:1.25;marker-end:url(#architecture-arrow)}
+    .label{font:14px Consolas,monospace;fill:#364861}
+  </style>
+</defs>
+<rect width="960" height="260" fill="white"/>
+<line class="rule" x1="20" x2="940" y1="130" y2="130"/>
+<g>
+  <text class="group" x="20" y="60">Trên máy</text>
+  <text class="note" x="20" y="82" style="text-anchor:start">Docker Compose</text>
+  <line class="wire" x1="340" x2="460" y1="65" y2="65"/>
+  <line class="wire" x1="648" x2="768" y1="65" y2="65"/>
+  <rect class="box" x="158" y="26" width="182" height="78" rx="5"/>
+  <text x="249" y="61">React · Nginx</text>
+  <text class="note" x="249" y="83">localhost:5174</text>
+  <rect class="box" x="460" y="26" width="188" height="78" rx="5"/>
+  <text x="554" y="61">Spring Boot</text>
+  <text class="note" x="554" y="83">localhost:8081</text>
+  <rect class="box" x="768" y="26" width="172" height="78" rx="5"/>
+  <text x="854" y="61">MySQL 8.4</text>
+  <text class="note" x="854" y="83">Volume Docker</text>
+  <rect x="372" y="53" width="56" height="24" fill="white"/>
+  <text class="label" x="400" y="70">/v1/</text>
+  <rect x="680" y="53" width="56" height="24" fill="white"/>
+  <text class="label" x="708" y="70">JDBC</text>
+</g>
+<g>
+  <text class="group" x="20" y="190">Trực tuyến</text>
+  <text class="note" x="20" y="212" style="text-anchor:start">Vercel · Railway</text>
+  <line class="wire" x1="340" x2="460" y1="195" y2="195"/>
+  <line class="wire" x1="648" x2="768" y1="195" y2="195"/>
+  <rect class="box" x="158" y="156" width="182" height="78" rx="5"/>
+  <text x="249" y="191">React</text>
+  <text class="note" x="249" y="213">Vercel</text>
+  <rect class="box" x="460" y="156" width="188" height="78" rx="5"/>
+  <text x="554" y="191">Spring Boot</text>
+  <text class="note" x="554" y="213">Railway</text>
+  <rect class="box" x="768" y="156" width="172" height="78" rx="5"/>
+  <text x="854" y="191">MySQL 8.4</text>
+  <text class="note" x="854" y="213">Mạng riêng Railway</text>
+  <rect x="372" y="183" width="56" height="24" fill="white"/>
+  <text class="label" x="400" y="200">/v1/</text>
+  <rect x="680" y="183" width="56" height="24" fill="white"/>
+  <text class="label" x="708" y="200">JDBC</text>
+</g>
+</svg>
