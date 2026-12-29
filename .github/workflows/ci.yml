@@ -34,3 +34,50 @@ jobs:
           npm run lint
       - name: Build both images, run Maven tests and verify MySQL and login
         run: bash scripts/verify-stack.sh
+
+  deploy-api:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_API == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global @railway/cli@5.91.2
+      - name: Publish backend and verify health
+        run: bash scripts/deploy-api.sh
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  deploy-web:
+    needs: [verify, deploy-api]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.deploy-api.result == 'success' || vars.DEPLOY_API != 'true') &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_WEB == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global vercel@69.5.0
+      - name: Publish the frontend from the verified commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_d66GP1Y75XzeRLprnxf9NMov
+          VERCEL_PROJECT_ID: prj_fYHZI0BBKxLDL0TJft05Ieis7k63
+        run: |
+          stage="$(mktemp -d)"
+          git archive HEAD frontend | tar -x -C "$stage"
+          cd "$stage"
+          vercel deploy --prod --yes --token "$VERCEL_TOKEN"
+          curl -fsS https://studentatlas-web.vercel.app/auth/login | grep -q StudentAtlas
+          test "$(curl -sS -o /dev/null -w '%{http_code}' https://studentatlas-web.vercel.app/v1/auth/me)" = 401

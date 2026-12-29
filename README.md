@@ -1,4 +1,7 @@
-# Quản lý học sinh
+# StudentAtlas – Quản lý học sinh
+
+[Bản trực tuyến](https://studentatlas-web.vercel.app) · [GitHub Actions](https://github.com/haiphamt/student-management-system/actions/workflows/ci.yml)
+
 
 Ứng dụng quản lý hồ sơ, năm học, lớp, điểm và báo cáo. Giao diện React và Ant Design kết nối với Spring Boot và MySQL.
 
@@ -44,3 +47,13 @@ Giáo vụ dùng **Học sinh → Nhập hồ sơ học sinh từ Excel** để 
 Flyway tạo và cập nhật cấu trúc dữ liệu từ migration trong `backend/src/main/resources/db/migration`. [DBML](docs/schema.dbml) mô tả nhóm bảng nền tảng. `score_type` là danh mục loại kiểm tra dùng chung. `semester_subject` xác định môn áp dụng theo kỳ. Các cột điểm lưu tên và hệ số tại thời điểm tạo. Dữ liệu điểm của môn được lưu trữ vẫn dùng để tra cứu lịch sử.
 
 Dùng `docker compose down` để dừng. Volume `mysql-operational-data` giữ dữ liệu qua các lần chạy. Tệp Excel chứa hồ sơ và thông tin đăng nhập cục bộ được lưu ngoài kho mã nguồn.
+
+## Kiểm tra và triển khai
+
+Mỗi lần push hoặc mở pull request vào `main`, GitHub Actions kiểm tra ESLint, dựng hai ảnh Docker, chạy bộ thử Java 17 và khởi động MySQL 8.4 trên volume tạm. Quy trình kiểm tra trang đăng nhập, yêu cầu chưa xác thực, đăng nhập quản trị và truy vấn danh sách tài khoản. Chạy lại bằng `bash scripts/verify-stack.sh` với Docker Compose, Node.js 22 và OpenSSL. Các cổng 23307, 28081 và 25174 cần để trống.
+
+- **Vercel** dùng thư mục gốc `frontend`, Node.js 22 và Vite. Tệp `frontend/vercel.json` chuyển tiếp `/v1/` tới API và hỗ trợ mở trực tiếp từng trang. Khi đổi địa chỉ API, cập nhật cả đường dẫn kiểm tra trong `scripts/deploy-api.sh`.
+- **Railway** dùng thư mục gốc `/backend`, Dockerfile, cổng 8081 và đường dẫn kiểm tra `/health`. Tạo MySQL 8.4 với volume tại `/var/lib/mysql`, chỉ cho phép kết nối nội bộ. Đặt `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` và `CORS_ORIGINS` trên dịch vụ backend. Chỉ dùng các biến `BOOTSTRAP_ADMIN_*` khi tạo quản trị viên đầu tiên. Xóa giá trị sau khi đã đăng nhập.
+- **Triển khai API từ GitHub** cần secret `RAILWAY_TOKEN` giới hạn trong môi trường production của StudentAtlas và biến kho mã `DEPLOY_API=true`. Khi bật, bước này chỉ chạy sau khi kiểm tra thành công trên `main`. Khi tắt, có thể triển khai trực tiếp bằng Railway CLI.
+- **Triển khai giao diện từ GitHub** có thể dùng tích hợp Vercel hoặc đặt secret riêng cho dự án `VERCEL_TOKEN` và biến `DEPLOY_WEB=true`. Chỉ bật một cách để tránh hai lần triển khai. Khi cả hai bước GitHub Actions được bật, giao diện chờ API vượt qua kiểm tra sức khỏe.
+- **Dữ liệu** của bản trực tuyến tách biệt với Docker Compose trên máy. Không đưa tệp .env, tài khoản, điểm hay danh sách học sinh vào Git. Sao lưu cơ sở dữ liệu trước khi thay đổi cấu trúc hoặc nhập dữ liệu hàng loạt.
