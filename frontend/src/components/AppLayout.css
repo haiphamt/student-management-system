@@ -134,16 +134,11 @@
   margin-bottom: 2px;
   padding: 2px 7px;
   border-radius: 5px;
-  background: #e4f3eb;
-  color: #146345;
+  background: #e6f4ff;
+  color: #084eaa;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.4;
-}
-
-.sms-account-role[data-role="ACADEMIC_STAFF"] {
-  background: #e6f4ff;
-  color: #084eaa;
 }
 
 .sms-frame {
