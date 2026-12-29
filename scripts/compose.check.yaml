@@ -1,0 +1,5 @@
+services:
+  backend:
+    image: ${COMPOSE_PROJECT_NAME}-backend:check
+  frontend:
+    image: ${COMPOSE_PROJECT_NAME}-frontend:check
