@@ -9,7 +9,7 @@ export interface SemesterOption {
   status: "PLANNED" | "OPEN" | "CLOSED";
 }
 
-export interface ClassOption { id: number; semesterId: number; name: string }
+export interface ClassOption { grade: number; id: number; semesterId: number; name: string }
 export interface SubjectOption { id: number; semesterId: number; name: string }
 export interface ScoreTypeOption { id: number; name: string; weight: number }
 export interface AssignmentOption { classTermId: number; semesterSubjectId: number }
@@ -74,6 +74,8 @@ export interface ChangeHistory {
 }
 export interface ReportScope { semesterId: number; semesterSubjectId?: number; classTermId?: number }
 export interface ReportStudent {
+  studentId: number;
+  className: string;
   studentCode: string;
   name: string;
   score: number;
@@ -99,7 +101,7 @@ export const getRequests = () => read<GradeChangeRequest[]>(`${root}/requests`);
 export const reviewRequest = (id: number, body: { approve: boolean; reviewNote?: string }) => create(`${root}/requests/${id}/review`, body);
 export const getHistory = (scope: GradeScope) => read<ChangeHistory[]>(`${root}/gradebook/history`, scope);
 export const getReport = (scope: ReportScope) => read<Report>(`${root}/reports`, scope);
-export const getReportDetails = (scope: ReportScope & { classTermId: number }) =>
+export const getReportDetails = (scope: ReportScope & { grade?: number }) =>
   read<ReportDetails>(`${root}/reports/details`, scope);
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
 export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);

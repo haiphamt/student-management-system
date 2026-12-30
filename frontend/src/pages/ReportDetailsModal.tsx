@@ -1,6 +1,8 @@
 import { Alert, Button, Empty, Input, Modal, Select, Space, Table, Typography } from "antd";
 import { useCallback, useState } from "react";
 import { getReportDetails, type ReportRow, type ReportScope, type ReportStudent } from "../api/workflow";
+import ReportExport from "../components/ReportExport";
+import SlipLink from "../components/SlipLink";
 import { useRemote } from "../components/useRemote";
 
 export type ReportFilter = "total" | "passed" | "failed" | "missing";
@@ -10,18 +12,20 @@ interface Props {
   row: ReportRow;
   filter: ReportFilter;
   scope: ReportScope;
+  yearId: number;
+  grade?: number;
   caption: string;
   onClose: () => void;
   onRefresh: () => void;
 }
 
-export default function ReportDetailsModal({ row, filter, scope, caption, onClose, onRefresh }: Props) {
+export default function ReportDetailsModal({ row, filter, scope, yearId, grade, caption, onClose, onRefresh }: Props) {
   const [group, setGroup] = useState(filter);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const { semesterId, semesterSubjectId } = scope;
-  const load = useCallback(() => getReportDetails({ semesterId, semesterSubjectId, classTermId: row.classTermId }),
-    [semesterId, semesterSubjectId, row.classTermId]);
+  const load = useCallback(() => getReportDetails({ semesterId, semesterSubjectId, classTermId: row.classTermId || undefined, grade }),
+    [semesterId, semesterSubjectId, row.classTermId, grade]);
   const { value, loading, error } = useRemote(load, "Không tải được chi tiết lớp.");
   const students = value?.students ?? [];
   const passed = students.filter(s => s.passed).length;
@@ -35,7 +39,9 @@ export default function ReportDetailsModal({ row, filter, scope, caption, onClos
     return (s.studentCode + " " + s.name).toLocaleLowerCase("vi").includes(keyword);
   });
 
-  return <Modal open title={`Chi tiết lớp ${row.className}`} width={900} onCancel={onClose}
+  const scopeLabel = (row.classTermId ? "lớp " : "") + row.className;
+  const groupLabel = { total: "Tất cả", passed: "Đạt", failed: "Chưa đạt", missing: "Thiếu điểm" }[group];
+  return <Modal open title={`Chi tiết ${scopeLabel}`} width={1040} onCancel={onClose}
     footer={<Button onClick={onClose}>Đóng</Button>}>
     <Typography.Paragraph type="secondary">{caption}
       {value && ` · Ngưỡng đạt ${scoreFormat.format(value.threshold)}`}
@@ -54,19 +60,26 @@ export default function ReportDetailsModal({ row, filter, scope, caption, onClos
           ]} />
         <Input allowClear aria-label="Tìm học sinh trong lớp" placeholder="MSHS hoặc họ tên" value={search}
           onChange={event => { setSearch(event.target.value); setPage(1); }} />
+        <ReportExport filename="Chi_tiet_tong_ket" caption={`${caption} · ${scopeLabel} · ${groupLabel}`} disabled={!filtered.length}
+          sheets={() => [{ name: "Học sinh", headers: ["MSHS", "Họ và tên", "Lớp", "Điểm TB", "Kết quả", "Môn và cột còn thiếu"],
+            widths: [15, 32, 12, 14, 16, 65], rows: filtered.map(s => [s.studentCode, s.name, s.className, s.score,
+              s.passed ? "Đạt" : "Chưa đạt", s.missingColumns.join(", ")]) }]} />
       </Space>
       <Table<ReportStudent> rowKey="studentCode" size="small" loading={loading} dataSource={filtered}
-        scroll={{ x: 740, y: "45vh" }} pagination={{ current: page, onChange: setPage, pageSize: 10, showSizeChanger: false,
+        scroll={{ x: 910, y: "45vh" }} pagination={{ current: page, onChange: setPage, pageSize: 10, showSizeChanger: false,
           showTotal: count => `${count} học sinh` }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có học sinh phù hợp" /> }}
         columns={[
           { title: "MSHS", dataIndex: "studentCode", width: 110 },
           { title: "Họ và tên", dataIndex: "name", width: 190 },
+          { title: "Lớp", dataIndex: "className", width: 80 },
           { title: semesterSubjectId == null ? "TB học kỳ" : "TB môn", align: "right", width: 100,
             render: (_, s) => scoreFormat.format(s.score) },
           { title: "Kết quả", width: 100, render: (_, s) => s.passed ? "Đạt" : "Chưa đạt" },
           { title: "Môn và cột còn thiếu", render: (_, s) => s.missingColumns.length
             ? s.missingColumns.map((gap, i) => <div key={i}>{gap}</div>) : "—" },
+          { title: "Tổng kết", width: 104, render: (_, s) =>
+            <SlipLink yearId={yearId} semesterId={semesterId} studentId={s.studentId} /> },
         ]} />
       {missing > 0 && <Typography.Text type="secondary">
         Điểm thiếu được tính là 0 khi tổng kết. Học sinh thiếu điểm vẫn có thể đạt nếu điểm trung bình đủ ngưỡng.

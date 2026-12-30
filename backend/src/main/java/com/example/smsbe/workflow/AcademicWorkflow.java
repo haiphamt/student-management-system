@@ -82,8 +82,8 @@ public class AcademicWorkflow {
                     JOIN school_year y ON y.id=s.school_year_id ORDER BY y.year DESC,s.term
                     """);
         var classes = teacher
-                ? db.queryForList("SELECT id,semester_id semesterId,name FROM class_term c WHERE EXISTS(" + teaching + "ta.class_term_id=c.id) ORDER BY name", actor.id())
-                : db.queryForList("SELECT id,semester_id semesterId,name FROM class_term ORDER BY name");
+                ? db.queryForList("SELECT c.id,c.semester_id semesterId,c.name,g.grade FROM class_term c JOIN grade g ON c.grade_id=g.id WHERE EXISTS(" + teaching + "ta.class_term_id=c.id) ORDER BY name", actor.id())
+                : db.queryForList("SELECT c.id,c.semester_id semesterId,c.name,g.grade FROM class_term c JOIN grade g ON c.grade_id=g.id ORDER BY c.name");
         var subjects = teacher
                 ? db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject s WHERE is_active=TRUE AND subject_id<>'GDTC' AND EXISTS(" + teaching + "ta.semester_subject_id=s.id) ORDER BY name", actor.id())
                 : db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject WHERE is_active=TRUE AND subject_id<>'GDTC' ORDER BY name");

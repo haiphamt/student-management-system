@@ -81,9 +81,10 @@ public class WorkflowController {
     }
 
     @GetMapping("/reports/details")
-    public ResponseWrapper<?> reportDetails(@RequestParam int semesterId, @RequestParam int classTermId,
+    public ResponseWrapper<?> reportDetails(@RequestParam int semesterId, @RequestParam(required=false) Integer classTermId,
+                                             @RequestParam(required=false) Integer grade,
                                              @RequestParam(required=false) Integer semesterSubjectId) {
-        return ok(reports.details(semesterId,semesterSubjectId,classTermId));
+        return ok(reports.details(semesterId,semesterSubjectId,classTermId,grade));
     }
 
     @GetMapping("/students/search")

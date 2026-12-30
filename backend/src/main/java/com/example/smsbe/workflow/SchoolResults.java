@@ -33,17 +33,40 @@ public class SchoolResults {
     public record SubjectOption(String subjectId, String subjectName) { }
     public record YearRow(int gradeId, int grade, String className, int total, int complete, int missing,
                           BigDecimal completionRate, BigDecimal average) { }
+    public record YearPupil(int studentId, String studentCode, String name, int grade, String className,
+                            boolean complete, BigDecimal average, List<String> missingFirst, List<String> missingSecond) { }
     public record YearReport(int schoolYearId, String year, List<Classroom> classes, List<SubjectOption> subjects,
                              List<YearRow> rows, int total, int complete, int missing,
-                             BigDecimal completionRate, BigDecimal average) { }
-    public record DecisionTotals(int confirmed, int good, int excellent, int promoted, int completed, int notPromoted) {
-        DecisionTotals plus(DecisionTotals other) {
-            return new DecisionTotals(confirmed+other.confirmed, good+other.good, excellent+other.excellent,
-                    promoted+other.promoted, completed+other.completed, notPromoted+other.notPromoted);
+                             BigDecimal completionRate, BigDecimal average, List<YearPupil> students) { }
+    public record DecisionPupil(int studentId, String studentCode, String name, int grade, String className,
+                                String learning, String conduct, String award, String result,
+                                Integer excused, Integer unexcused) { }
+    public record DecisionTotals(int confirmed, int good, int excellent, int promoted, int completed, int notPromoted,
+                                 int learningGood, int fair, int pass, int fail, int unrated) {
+        static DecisionTotals count(List<DecisionPupil> students) {
+            int good=0, excellent=0, promoted=0, completed=0, notPromoted=0;
+            int learningGood=0, fair=0, pass=0, fail=0, unrated=0;
+            for (DecisionPupil student : students) {
+                if ("GOOD".equals(student.award())) good++;
+                if ("EXCELLENT".equals(student.award())) excellent++;
+                if ("PROMOTED".equals(student.result())) promoted++;
+                if ("COMPLETED".equals(student.result())) completed++;
+                if ("NOT_PROMOTED".equals(student.result())) notPromoted++;
+                switch (java.util.Objects.toString(student.learning(), "")) {
+                    case "GOOD" -> learningGood++;
+                    case "FAIR" -> fair++;
+                    case "PASS" -> pass++;
+                    case "FAIL" -> fail++;
+                    default -> unrated++;
+                }
+            }
+            return new DecisionTotals(students.size(),good,excellent,promoted,completed,notPromoted,
+                    learningGood,fair,pass,fail,unrated);
         }
     }
     public record DecisionGroup(Integer grade, String className, DecisionTotals totals) { }
-    public record DecisionReport(List<DecisionGroup> classes, List<DecisionGroup> grades, DecisionTotals total) { }
+    public record DecisionReport(List<DecisionGroup> classes, List<DecisionGroup> grades, DecisionTotals total,
+                                 List<DecisionPupil> students) { }
     public record PupilOption(int id, String name, String className) {
         @JsonProperty("studentCode")
         public String studentCode() { return StudentCode.display(id); }
@@ -54,9 +77,10 @@ public class SchoolResults {
                                 BigDecimal semester2, BigDecimal annualAverage, String semester1Outcome,
                                 String semester2Outcome, String annualOutcome) { }
     public record Slip(int studentId, String studentCode, String studentName, int schoolYearId, String year,
-                       Integer semesterId, List<SlipTerm> terms, List<SubjectResult> subjects) { }
+                       Integer semesterId, List<SlipTerm> terms, List<SubjectResult> subjects,
+                       DecisionPupil decision, String projectedLearning) { }
 
-    record Placement(int roomId, Classroom classroom) { }
+    record Placement(int roomId, Classroom classroom, String name) { }
     record GradeKey(int studentId, int roomId, int semesterSubjectId) { }
     record Term(Period period, Map<Integer, Placement> roster, List<SubjectOption> subjects,
                 Map<Integer, Map<String, BigDecimal>> scores) { }
@@ -129,7 +153,7 @@ public class SchoolResults {
         var terms = loadTerms(yearId, null, null);
         var subjects = subjectsOf(terms);
         var scoredSubjects = subjects.stream().filter(subject -> !YearAssessmentController.commentSubject(subject.subjectName())).toList();
-        if (subjectId != null && subjects.stream().noneMatch(s -> s.subjectId().equals(subjectId))) {
+        if (subjectId != null && scoredSubjects.stream().noneMatch(s -> s.subjectId().equals(subjectId))) {
             throw bad("Môn học không được áp dụng trong năm học đã chọn.");
         }
         var roomOfPupil = latestPlacement(terms);
@@ -139,44 +163,67 @@ public class SchoolResults {
                 group.put(classroom, new Counts());
             }
         }
+        var applicable = scoredSubjects.stream().filter(s -> subjectId == null || subjectId.equals(s.subjectId())).toList();
+        var students = new ArrayList<YearPupil>();
         var overall = new Counts();
         roomOfPupil.forEach((id, classroom) -> {
             var counts = group.get(classroom);
             if (counts == null) return;
             BigDecimal average = subjectId == null ? null : yearAverage(terms, id, subjectId);
-            boolean complete = subjectId != null ? average != null : !scoredSubjects.isEmpty()
-                    && scoredSubjects.stream().allMatch(s -> yearAverage(terms, id, s.subjectId()) != null);
+            var first = missingSubjects(terms, id, 1, applicable);
+            var second = missingSubjects(terms, id, 2, applicable);
+            boolean complete = !applicable.isEmpty() && first.isEmpty() && second.isEmpty();
+            String name = terms.stream().map(t -> t.roster().get(id)).filter(java.util.Objects::nonNull)
+                    .findFirst().orElseThrow().name();
+            students.add(new YearPupil(id, StudentCode.display(id), name, classroom.grade(), classroom.className(),
+                    complete, average, first, second));
             counts.add(complete, average);
             overall.add(complete, average);
         });
         var rows = group.entrySet().stream().map(e -> e.getValue().row(e.getKey())).toList();
         return new YearReport(yearId, year, classes, scoredSubjects, rows, overall.total, overall.complete,
-                overall.total - overall.complete, overall.rate(), overall.average());
+                overall.total - overall.complete, overall.rate(), overall.average(), students);
+    }
+
+    static List<String> missingSubjects(List<Term> terms, int pupil, int term, List<SubjectOption> subjects) {
+        return subjects.stream().filter(s -> score(terms, term, pupil, s.subjectId()) == null)
+                .map(SubjectOption::subjectName).toList();
     }
 
     @Transactional(readOnly = true)
     public DecisionReport decisions(int yearId, Integer gradeId, String className) {
         access.requireStaff("REPORT_VIEW");
         yearName(yearId);
-        var classes = db.query("""
-                SELECT g.grade,c.name,COUNT(*),
-                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.award'))='GOOD'),
-                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.award'))='EXCELLENT'),
-                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='PROMOTED'),
-                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='COMPLETED'),
-                    SUM(JSON_UNQUOTE(JSON_EXTRACT(d.result,'$.result'))='NOT_PROMOTED')
+        var students = decisionPupils(yearId, gradeId, className, null);
+        record GroupKey(int grade,String className) {}
+        var classes = new LinkedHashMap<GroupKey,List<DecisionPupil>>();
+        var grades = new LinkedHashMap<Integer,List<DecisionPupil>>();
+        for (var student : students) {
+            classes.computeIfAbsent(new GroupKey(student.grade(), student.className()), key -> new ArrayList<>()).add(student);
+            grades.computeIfAbsent(student.grade(), key -> new ArrayList<>()).add(student);
+        }
+        return new DecisionReport(classes.entrySet().stream().map(e -> new DecisionGroup(e.getKey().grade(),
+                        e.getKey().className(), DecisionTotals.count(e.getValue()))).toList(),
+                grades.entrySet().stream().map(e -> new DecisionGroup(e.getKey(), null, DecisionTotals.count(e.getValue()))).toList(),
+                DecisionTotals.count(students), students);
+    }
+
+    private List<DecisionPupil> decisionPupils(int yearId, Integer gradeId, String className, Integer studentId) {
+        return db.query("""
+                SELECT st.id,st.name,g.grade,c.name,
+                       JSON_VALUE(d.result,'$.learning'),JSON_VALUE(d.result,'$.conduct'),
+                       JSON_VALUE(d.result,'$.award'),JSON_VALUE(d.result,'$.result'),
+                       JSON_VALUE(d.result,'$.excused'),JSON_VALUE(d.result,'$.unexcused')
                 FROM year_assessment_decision d JOIN class_term c ON c.id=d.class_term_id
+                JOIN student st ON st.id=d.student_id
                 JOIN grade g ON g.id=c.grade_id JOIN semester s ON s.id=c.semester_id
                 WHERE s.school_year_id=? AND s.term=1 AND (? IS NULL OR g.id=?) AND (? IS NULL OR c.name=?)
-                GROUP BY g.grade,c.name ORDER BY g.grade,c.name
-                """, (rs,n) -> new DecisionGroup(rs.getInt(1),rs.getString(2),
-                new DecisionTotals(rs.getInt(3),rs.getInt(4),rs.getInt(5),rs.getInt(6),rs.getInt(7),rs.getInt(8))),
-                yearId, gradeId, gradeId, className, className);
-        var grades = new LinkedHashMap<Integer,DecisionTotals>();
-        classes.forEach(row -> grades.merge(row.grade(), row.totals(), DecisionTotals::plus));
-        var total = grades.values().stream().reduce(new DecisionTotals(0,0,0,0,0,0), DecisionTotals::plus);
-        return new DecisionReport(classes, grades.entrySet().stream()
-                .map(entry -> new DecisionGroup(entry.getKey(),null,entry.getValue())).toList(), total);
+                  AND (? IS NULL OR d.student_id=?)
+                ORDER BY g.grade,c.name,st.name,st.id
+                """, (rs,n) -> new DecisionPupil(rs.getInt(1), StudentCode.display(rs.getInt(1)), rs.getString(2),
+                rs.getInt(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),
+                rs.getObject(9,Integer.class),rs.getObject(10,Integer.class)),
+                yearId, gradeId, gradeId, className, className, studentId, studentId);
     }
 
     @Transactional(readOnly = true)
@@ -197,26 +244,52 @@ public class SchoolResults {
         var slipTerms = terms.stream().filter(t -> t.roster().containsKey(studentId)).map(t -> new SlipTerm(
                 t.period().id(), t.period().term(), t.roster().get(studentId).classroom().className())).toList();
         if (slipTerms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Học sinh chưa có lớp trong kỳ báo cáo.");
-        var physicalEducation = new LinkedHashMap<Integer,String>();
+        var outcomes = new LinkedHashMap<String,Map<Integer,String>>();
         db.query("""
-                SELECT s.term+1,a.outcome FROM student_subject_assessment a
+                SELECT ss.subject_id,s.term+1,a.outcome FROM student_subject_assessment a
                 JOIN semester_subject ss ON ss.id=a.semester_subject_id JOIN semester s ON s.id=ss.semester_id
                 WHERE s.school_year_id=? AND (? IS NULL OR s.id=?) AND a.student_id=?
-                  AND ss.is_active=TRUE AND ss.subject_id='GDTC'
-                  AND (s.status='CLOSED' OR s.grade_entry_deadline<=?)
-                """, rs -> { physicalEducation.put(rs.getInt(1),rs.getString(2)); },
+                  AND ss.is_active=TRUE AND (s.status='CLOSED' OR s.grade_entry_deadline<=?)
+                """, rs -> { outcomes.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                        .put(rs.getInt(2),rs.getString(3)); },
                 yearId, semesterId, semesterId, studentId, LocalDateTime.now(SCHOOL_ZONE));
         var subjectResults = subjectsOf(terms).stream().map(s -> {
             BigDecimal first = score(terms, 1, studentId, s.subjectId());
             BigDecimal second = score(terms, 2, studentId, s.subjectId());
-            boolean pe = "GDTC".equals(s.subjectId());
-            String firstOutcome = pe ? physicalEducation.get(1) : null;
-            String secondOutcome = pe ? physicalEducation.get(2) : null;
+            var ratings = outcomes.getOrDefault(s.subjectId(),Map.of());
+            String firstOutcome = ratings.get(1);
+            String secondOutcome = ratings.get(2);
             String annualOutcome = firstOutcome == null || secondOutcome == null ? null : secondOutcome;
             return new SubjectResult(s.subjectId(), s.subjectName(), first, second, annualAverage(first, second),
                     firstOutcome, secondOutcome, annualOutcome);
         }).toList();
-        return new Slip(studentId, StudentCode.display(studentId), name, yearId, year, semesterId, slipTerms, subjectResults);
+        var decision = semesterId == null ? decisionPupils(yearId,null,null,studentId).stream().findFirst().orElse(null) : null;
+        return new Slip(studentId, StudentCode.display(studentId), name, yearId, year, semesterId, slipTerms,
+                subjectResults, decision, decision == null ? projectedLearning(subjectResults,
+                semesterId == null ? 0 : slipTerms.get(0).term()) : null);
+    }
+
+    static String projectedLearning(List<SubjectResult> subjects, int term) {
+        var scores = new ArrayList<BigDecimal>();
+        var ratings = new ArrayList<String>();
+        for (var subject : subjects) {
+            String rating = switch (term) {
+                case 1 -> subject.semester1Outcome();
+                case 2 -> subject.semester2Outcome();
+                default -> subject.annualOutcome();
+            };
+            BigDecimal score = switch (term) {
+                case 1 -> subject.semester1();
+                case 2 -> subject.semester2();
+                default -> subject.annualAverage();
+            };
+            if ("EXEMPT".equals(rating) || (term == 0 && ("EXEMPT".equals(subject.semester1Outcome())
+                    || "EXEMPT".equals(subject.semester2Outcome())))) return null;
+            if ("PASS".equals(rating) || "FAIL".equals(rating)) ratings.add(rating);
+            else if (score != null) scores.add(score);
+            else return null;
+        }
+        return scores.size() < 6 ? null : YearAssessmentController.learning(scores,ratings).name();
     }
 
     private String yearName(int yearId) {
@@ -257,14 +330,14 @@ public class SchoolResults {
         var at = AcademicReports.asOf(semester, now);
         var roster = new LinkedHashMap<Integer, Placement>();
         db.query("""
-                SELECT st.id,c.id room_id,g.id grade_id,g.grade,c.name
+                SELECT st.id,c.id room_id,g.id grade_id,g.grade,c.name,st.name
                 FROM class_detail d JOIN student st ON st.id=d.student_id
                 JOIN class_term c ON c.id=d.class_term_id JOIN grade g ON c.grade_id=g.id
                 WHERE c.semester_id=? AND st.deleted_at IS NULL AND (? IS NULL OR st.id=?)
                   AND d.valid_from<=? AND (d.valid_to IS NULL OR d.valid_to>?)
                 ORDER BY d.valid_from,d.id
                 """, rs -> {
-            roster.put(rs.getInt(1), new Placement(rs.getInt(2), new Classroom(rs.getInt(3), rs.getInt(4), rs.getString(5))));
+            roster.put(rs.getInt(1), new Placement(rs.getInt(2), new Classroom(rs.getInt(3), rs.getInt(4), rs.getString(5)), rs.getString(6)));
         }, semesterId, studentId, studentId, at, at);
         var subjectById = new LinkedHashMap<Integer, SubjectOption>();
         db.query("SELECT id,subject_id,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id", rs -> {

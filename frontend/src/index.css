@@ -172,3 +172,18 @@ body {
   .ant-layout, .ant-layout-content { overflow: visible !important; height: auto !important; background: white !important; }
   .report-print .ant-table-content { overflow: visible !important; }
 }
+
+.report-total > td.ant-table-cell {
+  background: #f5f8fc;
+  font-weight: 600;
+}
+
+@media print {
+  .sms-topbar, .ant-modal-root { display: none !important; }
+  .report-print .ant-table { font-size: 11px !important; }
+  .report-print .ant-table-content table { min-width: 0 !important; width: 100% !important; }
+  .report-print .ant-btn-link { color: inherit; font: inherit; }
+  .report-print tr, .slip-summary { break-inside: avoid; }
+  .student-slip .ant-table-cell, .student-slip .ant-descriptions-item-label,
+  .student-slip .ant-descriptions-item-content { padding: 4px 8px !important; font-size: 12px; }
+}

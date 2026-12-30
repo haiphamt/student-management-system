@@ -23,9 +23,9 @@ class SchoolResultsTest {
         var first = new SchoolResults.Classroom(1, 10, "10A1");
         var second = new SchoolResults.Classroom(1, 10, "10A2");
         var term1 = new SchoolResults.Term(new SchoolResults.Period(11, 1, 1),
-                Map.of(10, new SchoolResults.Placement(1, first), 11, new SchoolResults.Placement(1, first)), List.of(), Map.of());
+                Map.of(10, new SchoolResults.Placement(1, first,"An"), 11, new SchoolResults.Placement(1, first,"An")), List.of(), Map.of());
         var term2 = new SchoolResults.Term(new SchoolResults.Period(12, 1, 2),
-                Map.of(10, new SchoolResults.Placement(2, second)), List.of(), Map.of());
+                Map.of(10, new SchoolResults.Placement(2, second,"An")), List.of(), Map.of());
         assertEquals(Map.of(10, second, 11, first), SchoolResults.latestPlacement(List.of(term2, term1)));
     }
 
@@ -45,4 +45,33 @@ class SchoolResultsTest {
         assertEquals(new BigDecimal("4.0"), row.average());
     }
 
+    @Test
+    void confirmedLearningIsSeparateFromAwardsAndOutcomes() {
+        var rows = List.of(
+            new SchoolResults.DecisionPupil(1,"HS000001","An",10,"10A1","GOOD","GOOD","EXCELLENT","PROMOTED",0,0),
+            new SchoolResults.DecisionPupil(2,"HS000002","Bình",10,"10A1","GOOD","FAIR",null,"PROMOTED",0,0),
+            new SchoolResults.DecisionPupil(3,"HS000003","Chi",10,"10A1",null,null,null,"NOT_PROMOTED",null,null));
+        assertEquals(new SchoolResults.DecisionTotals(3,0,1,2,0,1,2,0,0,0,1),
+                SchoolResults.DecisionTotals.count(rows));
+    }
+
+    @Test
+    void provisionalLearningRequiresAllResultsAndNeverInfersAnExemption() {
+        var scores = new java.util.ArrayList<SchoolResults.SubjectResult>();
+        for (int i=0;i<6;i++) scores.add(new SchoolResults.SubjectResult("M"+i,"Môn "+i,
+                BigDecimal.TEN,null,null,null,null,null));
+        assertEquals("GOOD",SchoolResults.projectedLearning(scores,1));
+        assertNull(SchoolResults.projectedLearning(scores,0));
+        scores.add(new SchoolResults.SubjectResult("GDTC","Giáo dục thể chất",null,null,null,"EXEMPT",null,null));
+        assertNull(SchoolResults.projectedLearning(scores,1));
+    }
+
+    @Test
+    void missingSubjectsDistinguishUnenteredScoresFromZeroByTerm() {
+        var subjects = List.of(new SchoolResults.SubjectOption("TOAN","Toán"),new SchoolResults.SubjectOption("VAN","Văn"));
+        var terms = List.of(new SchoolResults.Term(new SchoolResults.Period(1,1,1),Map.of(),subjects,
+                Map.of(1,Map.of("TOAN",BigDecimal.ZERO))));
+        assertEquals(List.of("Văn"),SchoolResults.missingSubjects(terms,1,1,subjects));
+        assertEquals(List.of("Toán","Văn"),SchoolResults.missingSubjects(terms,1,2,subjects));
+    }
 }

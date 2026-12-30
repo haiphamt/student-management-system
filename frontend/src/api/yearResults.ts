@@ -11,6 +11,14 @@ type ReportTotals = {
   average: number | null;
 };
 
+export type Pupil = { studentId: number; studentCode: string; name: string; className: string };
+export type YearPupil = Pupil & {
+  grade: number; complete: boolean; average: number | null; missingFirst: string[]; missingSecond: string[];
+};
+export type DecisionPupil = Pupil & {
+  grade: number; learning: string | null; conduct: string | null; award: string | null; result: string | null;
+  excused: number | null; unexcused: number | null;
+};
 export type AnnualReportRow = AnnualRoom & ReportTotals;
 export type AnnualReport = ReportTotals & {
   schoolYearId: number;
@@ -18,13 +26,15 @@ export type AnnualReport = ReportTotals & {
   classes: AnnualRoom[];
   subjects: { subjectId: string; subjectName: string }[];
   rows: AnnualReportRow[];
+  students: YearPupil[];
 };
 
 export type DecisionTotals = {
+  learningGood: number; fair: number; pass: number; fail: number; unrated: number;
   confirmed: number; good: number; excellent: number; promoted: number; completed: number; notPromoted: number;
 };
 export type DecisionGroup = { grade: number; className: string | null; totals: DecisionTotals };
-export type DecisionReport = { classes: DecisionGroup[]; grades: DecisionGroup[]; total: DecisionTotals };
+export type DecisionReport = { classes: DecisionGroup[]; grades: DecisionGroup[]; total: DecisionTotals; students: DecisionPupil[] };
 
 export type ResultSlip = {
   studentId: number;
@@ -33,6 +43,8 @@ export type ResultSlip = {
   schoolYearId: number;
   year: string;
   semesterId: number | null;
+  decision: DecisionPupil | null;
+  projectedLearning: string | null;
   terms: { semesterId: number; term: number; className: string }[];
   subjects: {
     subjectId: string;

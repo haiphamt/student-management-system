@@ -1,7 +1,9 @@
 import { Alert, Button, Col, Descriptions, Empty, Row, Select, Space, Spin, Table, Typography, type TableColumnsType } from "antd";
 import { useCallback, useDeferredValue, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { findResultStudents, getResultPeriods, getResultSlip, type ResultSlip } from "../api/yearResults";
+import ReportExport, { type ReportSheet } from "../components/ReportExport";
+import { awardLabel, levelLabel, resultLabel } from "./resultLabels";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 
@@ -14,9 +16,17 @@ const renderScore = (value: number | null, outcome: string | null) =>
   (outcome && outcomeLabels[outcome]) || (value == null ? "–" : grade.format(value));
 
 export default function StudentResultSlipPage({ self = false }: { self?: boolean }) {
-  const [year, setYear] = useState<number>();
-  const [semester, setSemester] = useState<number | "year">("year");
-  const [student, setStudent] = useState<StudentOption>();
+  const [params] = useSearchParams();
+  const preset = (key: string) => {
+    const id = Number(params.get(key));
+    return !self && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+  };
+  const [year, setYear] = useState<number | undefined>(() => preset("year"));
+  const [semester, setSemester] = useState<number | "year">(() => preset("semester") ?? "year");
+  const [student, setStudent] = useState<StudentOption | undefined>(() => {
+    const id = preset("student");
+    return id ? { value: id, label: "HS" + String(id).padStart(6, "0") } : undefined;
+  });
   const [keyword, setKeyword] = useState("");
   const query = useDeferredValue(keyword.trim());
   const periods = useRemote(getResultPeriods, "Không tải được danh sách năm học");
@@ -30,7 +40,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
   const loadSlip = useCallback(() => getResultSlip(yearId!, semesterId, studentId), [yearId, semesterId, studentId]);
   const slip = useRemote(yearId != null && (self || studentId != null) ? loadSlip : null, "Không tải được phiếu kết quả học tập");
   const value = slip.value;
-  const title = value && `Phiếu kết quả học tập - ${value.studentCode} - ${value.year}`;
+  const title = value && `Phiếu tổng kết - ${value.studentCode} - ${value.year}`;
   useEffect(() => {
     if (!title) return;
     const prior = document.title;
@@ -53,6 +63,40 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
       ? renderScore(row.semester2, row.semester2Outcome) : renderScore(row.semester1, row.semester1Outcome) });
   }
 
+  const periodLabel = annual ? "Cả năm" : `Học kỳ ${selectedTerm ?? ""}`;
+  const decision = value?.decision;
+  const learning = decision?.learning ?? value?.projectedLearning;
+  const classText = value?.terms.map(t => annual ? `HK${t.term} · ${t.className}` : t.className).join(" / ");
+  const resultRows: [string, string | number][] = [
+    [decision ? "Học tập" : "Học tập dự kiến", levelLabel[learning ?? ""] ?? (decision ? "Chưa ghi nhận" : "Chưa đủ căn cứ xếp mức")],
+  ];
+  if (decision) {
+    resultRows.push(["Rèn luyện", levelLabel[decision.conduct ?? ""] ?? "Chưa ghi nhận"],
+      ["Danh hiệu", awardLabel[decision.award ?? ""] ?? "—"],
+      ["Kết quả xét", resultLabel[decision.result ?? ""] ?? "Chưa ghi nhận"],
+      ["Nghỉ có phép (buổi)", decision.excused ?? "—"], ["Nghỉ không phép (buổi)", decision.unexcused ?? "—"]);
+  } else if (annual) {
+    resultRows.push(["Kết quả xét cuối năm", "Chưa xác nhận"]);
+  }
+
+  function sheets(): ReportSheet[] {
+    const cell = (score: number | null, rating: string | null) => outcomeLabels[rating ?? ""] ?? score;
+    return [{
+      name: "Môn học", headers: ["Môn học", ...(annual ? ["Học kỳ 1", "Học kỳ 2", "Cả năm"] : [periodLabel])],
+      widths: [42, 22, 18, 18],
+      rows: (value?.subjects ?? []).map(row => {
+        const first = cell(row.semester1, row.semester1Outcome);
+        const second = cell(row.semester2, row.semester2Outcome);
+        return [row.subjectName, ...(annual ? [first, second, cell(row.annualAverage, row.annualOutcome)]
+          : [selectedTerm === 2 ? second : first])];
+      }),
+    }, {
+      name: "Tổng kết", headers: ["Nội dung", "Kết quả"], widths: [36, 56],
+      rows: [["Họ và tên", value?.studentName], ["MSHS", value?.studentCode], ["Năm học", value?.year],
+        ["Kỳ báo cáo", periodLabel], ["Lớp", classText], ...resultRows],
+    }];
+  }
+
   return <PageCard title="Phiếu kết quả học tập">
     <div className="print-hide" style={{ marginBottom: 14 }}>
       <Row gutter={[12, 12]}>
@@ -70,7 +114,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
         </Col>
         {!self && <Col xs={24} lg={12}>
           <label htmlFor="result-slip-student">Học sinh</label>
-          <Select<StudentOption> id="result-slip-student" style={{ width: "100%" }} value={student} allowClear labelInValue
+          <Select<StudentOption> id="result-slip-student" style={{ width: "100%" }} value={student && value ? { value: student.value, label: `${value.studentCode} · ${value.studentName}` } : student} allowClear labelInValue
             showSearch={{ filterOption: false, onSearch: setKeyword }} loading={students.loading} disabled={yearId == null}
             notFoundContent={students.loading ? "Đang tìm học sinh…" : "Không tìm thấy học sinh"}
             placeholder="Nhập mã học sinh hoặc họ tên"
@@ -81,26 +125,34 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
       {(periods.error || students.error || slip.error) && <Alert type="error" showIcon title={periods.error || students.error || slip.error} style={{ marginTop: 12 }} />}
       {(self || value) && <Space wrap style={{ marginTop: 12 }}>
         {value && value.subjects.length > 0 && <Button type="primary" onClick={() => window.print()}>In phiếu / Lưu PDF</Button>}
+        {value && value.subjects.length > 0 && <ReportExport caption={`${value.studentCode} · ${value.studentName} · ${value.year} · ${periodLabel}`}
+          filename={`Phieu_${value.studentCode}_${value.year}_${annual ? "ca_nam" : "HK" + selectedTerm}`} sheets={sheets} />}
         {self && <Link to="/me">Về hồ sơ và điểm của tôi</Link>}
       </Space>}
     </div>
     {slip.loading && <Spin tip="Đang tải phiếu kết quả học tập" />}
     {!value && !slip.loading && !slip.error && !periods.loading && !periods.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={yearId == null ? "Chưa có năm học để xem kết quả" : "Chọn học sinh để xem phiếu"} />}
-    {value && <div className="report-print">
+    {value && <div className="report-print student-slip">
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={[
         { key: "name", label: "Họ và tên", children: value.studentName },
         { key: "code", label: "MSHS", children: value.studentCode },
         { key: "year", label: "Năm học", children: value.year },
-        { key: "term", label: "Kỳ báo cáo", children: annual ? "Cả năm" : `Học kỳ ${selectedTerm ?? ""}` },
-        { key: "class", label: "Lớp", span: "filled", children: value.terms.length > 0 ? annual
-          ? value.terms.map((term) => `Học kỳ ${term.term}: ${term.className}`).join(" · ")
-          : value.terms[0].className : "–" },
+        { key: "term", label: "Kỳ báo cáo", children: periodLabel },
+        { key: "class", label: "Lớp", span: "filled", children: classText },
       ]} />
       <Table<SubjectResult> style={{ marginTop: 16 }} size="small" rowKey="subjectId" columns={columns} pagination={false}
         dataSource={value.subjects} locale={{ emptyText: "Chưa có dữ liệu môn học trong kỳ đã chọn" }} />
+      <section className="slip-summary">
+        <Typography.Title level={4} style={{ marginTop: 16 }}>
+          {annual ? "Tổng kết năm học" : `Tổng kết học kỳ ${selectedTerm}`}
+        </Typography.Title>
+        <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}
+          items={resultRows.map(([label, children]) => ({ key: label, label, children }))} />
+      </section>
       {value.subjects.length > 0 && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-        Dấu – thể hiện kết quả chưa đủ dữ liệu đã chốt.
+        Dấu – trong bảng môn học thể hiện kết quả chưa đủ dữ liệu đã chốt.
+        {decision ? " Kết quả xét cuối năm đã được xác nhận." : " Mức học tập dự kiến chỉ dựa trên kết quả môn học đã có."}
       </Typography.Paragraph>}
     </div>}
   </PageCard>;

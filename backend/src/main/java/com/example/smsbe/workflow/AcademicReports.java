@@ -31,7 +31,7 @@ import static com.example.smsbe.workflow.AcademicWorkflow.conflict;
 public class AcademicReports {
     public record Scope(int semesterId, Integer semesterSubjectId, Integer classTermId) { }
     public record ResultRow(int classTermId, String className, int total, int passed, BigDecimal rate, int missing) { }
-    public record StudentDetail(String studentCode, String name, BigDecimal score, boolean passed,
+    public record StudentDetail(int studentId, String className, String studentCode, String name, BigDecimal score, boolean passed,
                                 boolean missing, List<String> missingColumns) { }
     public record ReportDetails(BigDecimal threshold, List<StudentDetail> students) { }
     public record Summary(int semesterId, Integer semesterSubjectId, Integer classTermId, boolean ready,
@@ -160,23 +160,30 @@ public class AcademicReports {
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
-    public ReportDetails details(int semesterId, Integer subjectId, int classTermId) {
+    public ReportDetails details(int semesterId, Integer subjectId, Integer classTermId, Integer grade) {
         can("REPORT_VIEW");
         Semester semester=workflow.semester(semesterId,false);
-        if (db.queryForList("SELECT id FROM class_term WHERE semester_id=? AND id=?",Integer.class,semesterId,classTermId).isEmpty())
-            throw bad("Lớp không thuộc học kỳ được chọn.");
+        var rooms=db.query("""
+                SELECT c.id,c.name FROM class_term c JOIN grade g ON g.id=c.grade_id
+                WHERE c.semester_id=? AND (? IS NULL OR c.id=?) AND (? IS NULL OR g.grade=?)
+                ORDER BY c.name
+                """,(rs,i)->new Room(rs.getInt(1),rs.getString(2)),semesterId,classTermId,classTermId,grade,grade);
+        if (rooms.isEmpty()) throw bad("Không tìm thấy lớp phù hợp trong học kỳ được chọn.");
         List<Subject> subjects=subjects(semesterId,subjectId);
         if (subjectId!=null && subjects.isEmpty()) throw bad("Môn học không được áp dụng trong học kỳ này.");
         boolean bySubject=subjectId!=null;
         BigDecimal threshold=bySubject?semester.passSubject():semester.passTerm();
-        ClassMarks room=classMarks(db,classTermId,asOf(semester,now()));
+        LocalDateTime at=asOf(semester,now());
         boolean ended=AcademicWorkflow.entryClosed(semester);
         List<StudentDetail> students=new ArrayList<>();
-        room.names().forEach((id,name)->{
-            var marks=room.marks().getOrDefault(id,Map.of());
-            StudentScore result=studentScore(subjects,marks,semester.scale(),bySubject,ended);
-            students.add(detail(id,name,result,threshold,subjects,marks));
-        });
+        for (Room selected:rooms) {
+            ClassMarks room=classMarks(db,selected.id(),at);
+            room.names().forEach((id,name)->{
+                var marks=room.marks().getOrDefault(id,Map.of());
+                StudentScore result=studentScore(subjects,marks,semester.scale(),bySubject,ended);
+                students.add(detail(id,selected.name(),name,result,threshold,subjects,marks));
+            });
+        }
         return new ReportDetails(threshold,students);
     }
 
@@ -184,7 +191,7 @@ public class AcademicReports {
         return !subjects.isEmpty() && result.score().compareTo(threshold)>=0;
     }
 
-    static StudentDetail detail(int id, String name, StudentScore result, BigDecimal threshold,
+    static StudentDetail detail(int id, String className, String name, StudentScore result, BigDecimal threshold,
                                 List<Subject> subjects, Map<Integer,List<Mark>> marks) {
         List<String> gaps=new ArrayList<>();
         if (subjects.isEmpty()) gaps.add("Chưa có môn tính điểm");
@@ -195,7 +202,7 @@ public class AcademicReports {
                 if (column.score()==null) gaps.add(subject.name()+" — "+column.label());
             }
         }
-        return new StudentDetail(StudentCode.display(id),name,result.score(),passes(result,threshold,subjects),
+        return new StudentDetail(id,className,StudentCode.display(id),name,result.score(),passes(result,threshold,subjects),
                 result.missing(),List.copyOf(gaps));
     }
 
