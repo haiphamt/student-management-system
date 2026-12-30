@@ -1,6 +1,7 @@
 import { Alert, Button, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tabs, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useState } from "react";
+import RulePreview from "./RulePreview";
 import { getSubjects } from "../../api/config";
 import { addSemesterSubject, getSemesterSubjects, removeSemesterSubject, saveSemester, type SemesterSubject } from "../../api/schoolYears";
 import { problem } from "../../api/requests";
@@ -44,7 +45,9 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
       notice.success("Đã lưu học kỳ");
       refresh();
     } catch (error) {
-      notice.error(problem(error, "Không lưu được học kỳ"));
+      const reason = problem(error, "Không lưu được học kỳ");
+      if (reason.includes("vượt giới hạn")) settings.setFields([{ name: "maxClassSize", errors: [reason] }]);
+      else notice.error(reason);
     } finally {
       setBusy(false);
     }
@@ -57,7 +60,7 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
       setRevision((current) => current + 1);
       notice.success("Đã thêm môn áp dụng");
     } catch (error) {
-      notice.error(problem(error, "Không thêm được môn"));
+      subject.setFields([{ name: "subjectId", errors: [problem(error, "Không thêm được môn")] }]);
     } finally {
       setBusy(false);
     }
@@ -110,16 +113,27 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
         <Form.Item noStyle shouldUpdate={(old, next) => old.status !== next.status}>{({ getFieldValue }) => getFieldValue("status") === "CLOSED" && <Alert type="warning" title="Sau khi đóng, học kỳ không thể sửa quy định hoặc lịch học." style={{ marginBottom: 16 }} />}</Form.Item>
         <Row gutter={12}>
           <Col span={12}><Form.Item label="Tuổi tối thiểu" name="minAge" rules={[{ required: true }]}><InputNumber min={0} max={120} precision={0} /></Form.Item></Col>
-          <Col span={12}><Form.Item label="Tuổi tối đa" name="maxAge" rules={[{ required: true }]}><InputNumber min={0} max={120} precision={0} /></Form.Item></Col>
+          <Col span={12}><Form.Item label="Tuổi tối đa" name="maxAge" dependencies={["minAge"]} rules={[{ required: true },
+            ({ getFieldValue }) => ({ validator: async (_, value) => {
+              if (value != null && value < getFieldValue("minAge")) throw new Error("Tuổi tối đa phải từ tuổi tối thiểu trở lên.");
+            } }),
+          ]}><InputNumber min={0} max={120} precision={0} /></Form.Item></Col>
           <Col span={12}><Form.Item label="Sĩ số tối đa" name="maxClassSize" rules={[{ required: true }]}><InputNumber min={1} precision={0} /></Form.Item></Col>
           <Col span={12}><Form.Item label="Số chữ số thập phân" name="scoreScale" rules={[{ required: true }]}><InputNumber min={0} max={2} precision={0} /></Form.Item></Col>
-          <Col span={12}><Form.Item label="Điểm đạt môn" name="subjectPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} /></Form.Item></Col>
-          <Col span={12}><Form.Item label="Điểm đạt học kỳ" name="termPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} /></Form.Item></Col>
+          <Col span={12}><Form.Item label="Điểm đạt môn" name="subjectPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} precision={2} /></Form.Item></Col>
+          <Col span={12}><Form.Item label="Điểm đạt học kỳ" name="termPassScore" rules={[{ required: true }]}><InputNumber min={0} max={10} step={0.1} precision={2} /></Form.Item></Col>
         </Row>
         <Form.Item label="Hạn nhập điểm (giờ Việt Nam)" name="gradeEntryDeadline"
           extra="Đến hạn, các cột tự chốt. Sau đó giáo viên gửi đề nghị để điều chỉnh điểm.">
           <DatePicker format="DD/MM/YYYY HH:mm" showTime={{ format: "HH:mm" }} style={{ width: "100%" }} />
         </Form.Item>
+        {settingsOpen && can(actor, "REPORT_VIEW") && <Form.Item noStyle shouldUpdate>
+          {() => {
+            const { minAge, maxAge, maxClassSize, scoreScale, subjectPassScore, termPassScore } = settings.getFieldsValue();
+            const rules = { minAge, maxAge, maxClassSize, scoreScale, subjectPassScore, termPassScore };
+            return <RulePreview key={JSON.stringify(rules)} semester={semester} rules={rules} />;
+          }}
+        </Form.Item>}
       </Form>
     </Modal>
     <Modal className="sms-form-dialog" title="Thêm môn áp dụng" forceRender open={subjectOpen} okText="Thêm" cancelText="Hủy" confirmLoading={busy} onOk={() => subject.submit()} onCancel={() => setSubjectOpen(false)}>

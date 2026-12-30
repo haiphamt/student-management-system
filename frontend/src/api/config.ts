@@ -1,3 +1,4 @@
+import { create, read } from "./requests";
 import client from "./client";
 import type { Grade, ResponseWrapper, ScoreType, Subject } from "../types";
 
@@ -9,7 +10,8 @@ async function getInt(path: string): Promise<number> {
 async function putInt(path: string, value: number): Promise<number> {
   const { data } = await client.put<ResponseWrapper<number>>(
     `/v1/config/${path}`,
-    value
+    JSON.stringify(value),
+    { headers: { "Content-Type": "application/json" } }
   );
   return data.data;
 }
@@ -20,6 +22,18 @@ export const getMaxAge = () => getInt("maxage");
 export const updateMaxAge = (v: number) => putInt("maxage", v);
 export const getMinScorePass = () => getInt("minscorepass");
 export const updateMinScorePass = (v: number) => putInt("minscorepass", v);
+export const getTermPass = () => getInt("termpassscore");
+export const updateTermPass = (value: number) => putInt("termpassscore", value);
+interface OpenRules {
+  year: string;
+  term: number;
+  minAge: number;
+  maxAge: number;
+  maxClassSize: number;
+  subjectPassScore: number;
+  termPassScore: number;
+}
+export const getOpenRules = () => read<OpenRules[]>("/v1/config/open-rules");
 export const getMaxTotal = () => getInt("maxtotal");
 export const updateMaxTotal = (v: number) => putInt("maxtotal", v);
 
@@ -56,6 +70,8 @@ export async function getSubjects(): Promise<Subject[]> {
   );
   return data.data;
 }
+export const getInactiveSubjects = () => read<Subject[]>("/v1/config/subject", { active: false });
+export const restoreSubject = (id: string) => create<Subject[]>("/v1/config/subject/" + encodeURIComponent(id) + "/restore");
 export async function addSubject(payload: Subject): Promise<Subject[]> {
   const { data } = await client.post<ResponseWrapper<Subject[]>>(
     "/v1/config/subject",
@@ -68,14 +84,14 @@ export async function updateSubject(
   payload: { subject: string; efficient: number }
 ): Promise<Subject[]> {
   const { data } = await client.put<ResponseWrapper<Subject[]>>(
-    `/v1/config/subject/${id}`,
+    `/v1/config/subject/${encodeURIComponent(id)}`,
     payload
   );
   return data.data;
 }
 export async function deleteSubject(id: string): Promise<Subject[]> {
   const { data } = await client.delete<ResponseWrapper<Subject[]>>(
-    `/v1/config/subject/${id}`
+    `/v1/config/subject/${encodeURIComponent(id)}`
   );
   return data.data;
 }

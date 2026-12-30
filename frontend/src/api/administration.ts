@@ -1,4 +1,4 @@
-import { create, read, update } from "./requests";
+import { create, read, remove, update } from "./requests";
 import type { Role } from "../auth/access";
 
 export interface Account {
@@ -33,6 +33,7 @@ export const updateAccount = (id: number, body: AccountInput) => update<Account>
 export const listRoles = () => read<RoleConfig[]>("/v1/roles");
 export const listPermissions = () => read<Permission[]>("/v1/roles/permissions");
 export const createRole = (body: RoleInput) => create<RoleConfig>("/v1/roles", body);
+export const deleteRole = (code: string) => remove<void>("/v1/roles/" + encodeURIComponent(code));
 export const updateRole = ({ code, name, permissions }: RoleInput) => update<RoleConfig>(`/v1/roles/${encodeURIComponent(code)}`, { name, permissions });
 export const listAssignments = () => read<TeachingAssignment[]>("/v1/teaching");
 export const listTeachers = () => read<Teacher[]>("/v1/teaching/teachers");

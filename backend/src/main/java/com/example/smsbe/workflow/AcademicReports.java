@@ -3,6 +3,7 @@ package com.example.smsbe.workflow;
 import com.example.smsbe.access.Access;
 import com.example.smsbe.access.Access.Actor;
 import com.example.smsbe.core.StudentCode;
+import com.example.smsbe.core.SchoolController;
 import com.example.smsbe.workflow.AcademicWorkflow.Semester;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -66,7 +67,7 @@ public class AcademicReports {
     private static final String STUDENT_SEARCH_FROM="""
             FROM student st WHERE st.deleted_at IS NULL
             AND (CAST(st.id AS CHAR)=? OR st.source_code=? OR st.id=?
-                 OR st.name LIKE ? ESCAPE '!' OR EXISTS (
+                 OR st.name LIKE ? ESCAPE '!' OR st.email LIKE ? ESCAPE '!' OR EXISTS (
                 SELECT 1 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
                 JOIN semester s ON s.id=c.semester_id
                 WHERE d.student_id=st.id AND s.school_year_id=? AND c.name LIKE ? ESCAPE '!'))
@@ -101,8 +102,8 @@ public class AcademicReports {
         String legacyCode=generatedId==null?term:null;
         String pattern=generatedId==null?"%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%":null;
         var pupils=db.query("SELECT st.id,st.name,st.source_code "+STUDENT_SEARCH_FROM+" ORDER BY st.name,st.id LIMIT ? OFFSET ?",
-                (rs,row)->new Pupil(rs.getInt(1),rs.getString(2),rs.getString(3)),legacyCode,legacyCode,generatedId,pattern,yearId,pattern,yearId,yearId,size,(long)page*size);
-        long count=db.queryForObject("SELECT COUNT(*) "+STUDENT_SEARCH_FROM,Long.class,legacyCode,legacyCode,generatedId,pattern,yearId,pattern,yearId,yearId);
+                (rs,row)->new Pupil(rs.getInt(1),rs.getString(2),rs.getString(3)),legacyCode,legacyCode,generatedId,pattern,pattern,yearId,pattern,yearId,yearId,size,(long)page*size);
+        long count=db.queryForObject("SELECT COUNT(*) "+STUDENT_SEARCH_FROM,Long.class,legacyCode,legacyCode,generatedId,pattern,pattern,yearId,pattern,yearId,yearId);
         List<StudentResult> rows=new ArrayList<>();
         Map<Integer, Map<Integer, BigDecimal>> roomScores=new LinkedHashMap<>();
         LocalDateTime at=now();
@@ -185,6 +186,75 @@ public class AcademicReports {
             });
         }
         return new ReportDetails(threshold,students);
+    }
+
+    public record RuleChange(int semesterId, BigDecimal subjectPassScore, BigDecimal termPassScore,
+                             int scoreScale, int maxClassSize, int minAge, int maxAge) {}
+    public record Comparison(String label, int before, int after, int changed) {}
+    public record RuleImpact(int total, List<Comparison> results, List<String> overCapacity, int outsideAge) {}
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public RuleImpact previewRules(RuleChange change) {
+        can("SCHOOL_WRITE");
+        can("REPORT_VIEW");
+        if (!SchoolController.validScore(change.subjectPassScore()) || !SchoolController.validScore(change.termPassScore())
+                || change.scoreScale()<0 || change.scoreScale()>2 || change.maxClassSize()<1
+                || change.minAge()<0 || change.maxAge()>120 || change.minAge()>change.maxAge())
+            throw bad("Kiểm tra lại ngưỡng đạt, số chữ số thập phân, sĩ số và độ tuổi.");
+        Semester semester=workflow.semester(change.semesterId(),false);
+        var rooms=db.query("SELECT id,name FROM class_term WHERE semester_id=? ORDER BY name",
+                (rs,i)->new Room(rs.getInt(1),rs.getString(2)),semester.id());
+        var subjects=subjects(semester.id(),null);
+        var at=asOf(semester,now());
+        boolean ended=AcademicWorkflow.entryClosed(semester);
+        // Read each roster once. Both sides use the same marks, dates and BM5 rounding rules.
+        var counts=new ArrayList<ImpactCounter>();
+        counts.add(new ImpactCounter("Cả học kỳ",subjects,false));
+        for (Subject subject:subjects) counts.add(new ImpactCounter(subject.name(),List.of(subject),true));
+        int total=0;
+        for (Room room:rooms) {
+            var roster=classMarks(db,room.id(),at);
+            total+=roster.names().size();
+            for (Integer id:roster.names().keySet()) {
+                var marks=roster.marks().getOrDefault(id,Map.of());
+                for (var counter:counts) counter.compare(marks,semester,change,ended);
+            }
+        }
+        var overCapacity=db.query("""
+                SELECT c.name,COUNT(*) FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                WHERE c.semester_id=? AND d.valid_to IS NULL GROUP BY c.id,c.name HAVING COUNT(*)>? ORDER BY c.name
+                """,(rs,i)->rs.getString(1)+" ("+rs.getInt(2)+")",semester.id(),change.maxClassSize());
+        int outsideAge=db.queryForObject("""
+                SELECT COUNT(*) FROM student WHERE deleted_at IS NULL AND admitted_on BETWEEN ? AND ?
+                AND TIMESTAMPDIFF(YEAR,dob,admitted_on) NOT BETWEEN ? AND ?
+                """,Integer.class,semester.starts(),semester.ends(),change.minAge(),change.maxAge());
+        return new RuleImpact(total,counts.stream().map(ImpactCounter::result).toList(),overCapacity,outsideAge);
+    }
+
+    static final class ImpactCounter {
+        final String label;
+        final List<Subject> subjects;
+        final boolean bySubject;
+        int before, after, changed;
+
+        ImpactCounter(String label,List<Subject> subjects,boolean bySubject) {
+            this.label=label;
+            this.subjects=subjects;
+            this.bySubject=bySubject;
+        }
+
+        void compare(Map<Integer,List<Mark>> marks,Semester semester,RuleChange change,boolean ended) {
+            var current=studentScore(subjects,marks,semester.scale(),bySubject,ended);
+            var proposed=semester.scale()==change.scoreScale()?current:
+                    studentScore(subjects,marks,change.scoreScale(),bySubject,ended);
+            boolean was=passes(current,bySubject?semester.passSubject():semester.passTerm(),subjects);
+            boolean will=passes(proposed,bySubject?change.subjectPassScore():change.termPassScore(),subjects);
+            if (was) before++;
+            if (will) after++;
+            if (was!=will) changed++;
+        }
+
+        Comparison result() { return new Comparison(label,before,after,changed); }
     }
 
     private static boolean passes(StudentScore result, BigDecimal threshold, List<Subject> subjects) {

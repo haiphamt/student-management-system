@@ -74,7 +74,9 @@ export default function AccountsPage() {
       setRevision((old) => old + 1);
       messages.success("Đã lưu tài khoản");
     } catch (error) {
-      messages.error(problem(error, "Không lưu được tài khoản"));
+      const reason = problem(error, "Không lưu được tài khoản");
+      if (reason.startsWith("Tên đăng nhập")) form.setFields([{ name: "username", errors: [reason] }]);
+      else messages.error(reason);
     } finally {
       setSaving(false);
     }

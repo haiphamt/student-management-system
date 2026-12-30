@@ -1,9 +1,9 @@
-import { Alert, Button, Col, DatePicker, Descriptions, Input, Modal, Row, Select, Space, Table, Tag, message } from "antd";
+import { Alert, Button, Checkbox, Col, DatePicker, Descriptions, Input, Modal, Row, Select, Space, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useCallback, useMemo, useState } from "react";
 import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { exportStudents, getStudentById, getStudents, type StudentFilters, type StudentSort } from "../../api/students";
 import { can } from "../../auth/access";
 import { useSession } from "../../auth/context";
@@ -24,7 +24,9 @@ export default function StudentDirectoryPage() {
   const [yearId, setYearId] = useState<number>();
   const [semesterId, setSemesterId] = useState<number>();
   const [classSelection, setClassSelection] = useState<number | "unassigned">();
-  const [query, setQuery] = useState("");
+  const { state } = useLocation();
+  const [allTerms, setAllTerms] = useState(typeof state?.email === "string");
+  const [query, setQuery] = useState<string>(typeof state?.email === "string" ? state.email : "");
   const [sortBy, setSortBy] = useState<StudentSort>("recent");
   const [moreFilters, setMoreFilters] = useState(false);
   const [birthYear, setBirthYear] = useState<number>();
@@ -35,15 +37,15 @@ export default function StudentDirectoryPage() {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
   const [detailId, setDetailId] = useState<number>();
-  const catalog = useSchoolClasses(yearId, semesterId, schoolView);
-  const activeSemesterId = catalog.semester?.id;
+  const catalog = useSchoolClasses(yearId, semesterId, schoolView && !allTerms);
+  const activeSemesterId = allTerms ? undefined : catalog.semester?.id;
   const filters = useMemo<StudentFilters>(() => ({
     keyword: query, semesterId: activeSemesterId, birthYear, gender, status, sortBy,
     classTermId: typeof classSelection === "number" ? classSelection : undefined,
     unassigned: classSelection === "unassigned" ? true : undefined,
   }), [query, classSelection, activeSemesterId, birthYear, gender, status, sortBy]);
   const load = useCallback(() => getStudents({ ...filters, page: page - 1, size }), [filters, page, size]);
-  const students = useRemote(schoolView && activeSemesterId == null ? null : load, "Không tải được danh sách học sinh");
+  const students = useRemote(schoolView && !allTerms && activeSemesterId == null ? null : load, "Không tải được danh sách học sinh");
   const loadingStudents = students.loading || catalog.years.loading || catalog.semesters.loading;
   const loadDetail = useCallback(() => getStudentById(detailId!), [detailId]);
   const detail = useRemote(detailId == null ? null : loadDetail, "Không tải được hồ sơ học sinh");
@@ -83,7 +85,9 @@ export default function StudentDirectoryPage() {
 
   return <PageCard title="Danh sách học sinh" stickyTitle>
     {holder}
-    {schoolView && <SchoolClassFilters
+    {schoolView && <Checkbox checked={allTerms} style={{ marginBottom: 12 }}
+      onChange={event => { setAllTerms(event.target.checked); selectClass(); }}>Tìm trong tất cả học kỳ</Checkbox>}
+    {schoolView && !allTerms && <SchoolClassFilters
       prefix="students"
       catalog={catalog}
       onYear={(id) => { setYearId(id); setSemesterId(undefined); selectClass(); }}
@@ -97,7 +101,7 @@ export default function StudentDirectoryPage() {
       </Col>
     </SchoolClassFilters>}
     <div className="sms-student-list-toolbar">
-      <Input.Search aria-label="Tìm theo mã học sinh hoặc họ tên" placeholder="Mã học sinh hoặc họ tên" allowClear enterButton="Tìm"
+      <Input.Search defaultValue={query} aria-label="Tìm theo mã học sinh, họ tên hoặc email" placeholder="Mã học sinh, họ tên hoặc email" allowClear enterButton="Tìm"
         onSearch={(value) => { setQuery(value.trim()); setPage(1); }} />
       <Space wrap>
         <Space size={6}>

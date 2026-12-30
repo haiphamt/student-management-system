@@ -60,7 +60,11 @@ export default function EditStudentPage() {
       messageApi.success("Cập nhật học sinh thành công");
       setRevision((current) => current + 1);
     } catch (err) {
-      messageApi.error(extractError(err, "Cập nhật thất bại"));
+      const reason = extractError(err, "Cập nhật thất bại");
+      const field = reason.startsWith("Email") ? "email" : reason.startsWith("Ngày sinh") ? "dob"
+        : reason.includes("tiếp nhận") ? "admittedOn" : undefined;
+      if (field) form.setFields([{ name: field, errors: [reason] }]);
+      else messageApi.error(reason);
     } finally {
       setLoading(false);
     }
@@ -95,7 +99,7 @@ export default function EditStudentPage() {
             <Select
               id="edit-student-picker"
               showSearch
-              placeholder="Tìm theo mã hoặc tên học sinh"
+              placeholder="Tìm theo mã, tên hoặc email"
               filterOption={false}
               loading={students.loading || selected.loading}
               disabled={loading}

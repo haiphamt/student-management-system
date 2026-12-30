@@ -1,3 +1,4 @@
+import RuleScope from "./RuleScope";
 import {
   Button,
   Card,
@@ -31,6 +32,7 @@ export default function ClassRulesPage() {
   const writable = can(actor, "CONFIG_WRITE");
   const [maxTotal, setMaxTotal] = useState<number | null>(null);
   const [newMax, setNewMax] = useState<number | null>(null);
+  const [sizeError, setSizeError] = useState<string>();
   const [grades, setGrades] = useState<Grade[]>([]);
   const [modal, setModal] = useState<{ open: boolean; editing?: Grade }>({ open: false });
   const [form] = Form.useForm();
@@ -54,7 +56,7 @@ export default function ClassRulesPage() {
       setNewMax(null);
       messageApi.success("Đã lưu sĩ số tối đa");
     } catch (err) {
-      messageApi.error(extractError(err, "Lưu thất bại"));
+      setSizeError(extractError(err, "Không lưu được sĩ số."));
     }
   };
 
@@ -118,16 +120,18 @@ export default function ClassRulesPage() {
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
         Quy định về khối lớp
       </h2>
+      <RuleScope kind="size" />
       <Card style={{ maxWidth: 520, margin: "0 auto" }}>
         <Space wrap size={12} style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
           <Space>
-            <label htmlFor="class-rules-current-max">Sĩ số tối đa hiện tại</label>
+            <label htmlFor="class-rules-current-max">Sĩ số tối đa mặc định</label>
             <Input id="class-rules-current-max" disabled value={maxTotal != null ? String(maxTotal) : ""} style={{ width: 70 }} />
           </Space>
           {writable && (
             <Space>
               <label htmlFor="class-rules-max">Sĩ số mới</label>
-              <InputNumber id="class-rules-max" min={0} value={newMax} onChange={setNewMax} style={{ width: 100 }} />
+              <InputNumber id="class-rules-max" min={1} max={2000} precision={0} value={newMax} status={sizeError ? "error" : undefined}
+                onChange={next => { setNewMax(next); setSizeError(undefined); }} style={{ width: 100 }} />
               <Button type="primary" onClick={saveMax}>
                 Lưu
               </Button>
@@ -135,6 +139,7 @@ export default function ClassRulesPage() {
           )}
         </Space>
 
+        {sizeError && <div role="alert" style={{ color: "var(--ant-color-error, #cf1322)" }}>{sizeError}</div>}
         <Table
           rowKey="id"
           size="small"

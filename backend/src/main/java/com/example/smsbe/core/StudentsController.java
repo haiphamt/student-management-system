@@ -99,9 +99,9 @@ public class StudentsController {
         String pattern=generatedId==null?"%"+code.replace("!","!!").replace("%","!%").replace("_","!_")+"%":null;
         String where="""
                  FROM student st WHERE st.deleted_at IS NULL
-                 AND (st.name LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=? OR st.id=?)
+                 AND (st.name LIKE ? ESCAPE '!' OR st.email LIKE ? ESCAPE '!' OR CAST(st.id AS CHAR)=? OR st.source_code=? OR st.id=?)
                 """;
-        var parameters=new ArrayList<Object>(Arrays.asList(pattern,legacyCode,legacyCode,generatedId));
+        var parameters=new ArrayList<Object>(Arrays.asList(pattern,pattern,legacyCode,legacyCode,generatedId));
         if (gender!=null) {
             where+=" AND st.gender=?";
             parameters.add(gender);
@@ -174,6 +174,7 @@ public class StudentsController {
         LocalDate admitted=body.admittedOn()==null?LocalDate.now():body.admittedOn();
         StudentInput valid=validate(body,admitted);
         validateAdmission(valid,true);
+        checkEmail(valid.email(),0);
         int id=insert(db,"INSERT INTO student(name,gender,dob,email,address,status,admitted_on) VALUES (?,?,?,?,?,?,?)",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted);
         return data(find(id));
@@ -192,6 +193,7 @@ public class StudentsController {
         }
         StudentInput valid=validate(body,admitted);
         if (admissionChanged || !old.dob().equals(valid.dob())) validateAdmission(valid,false);
+        checkEmail(valid.email(),id);
         db.update("UPDATE student SET name=?,gender=?,dob=?,email=?,address=?,status=?,admitted_on=? WHERE id=?",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted,id);
         return data(find(id));
@@ -228,6 +230,14 @@ public class StudentsController {
         return new StudentInput(name,body.gender(),body.dob(),email,address,status,admitted);
     }
 
+    private void checkEmail(String email,int exceptId) {
+        var existing=db.queryForList("SELECT deleted_at IS NULL FROM student WHERE email=? AND id<>?",Boolean.class,email,exceptId);
+        if (!existing.isEmpty()) {
+            throw conflict(existing.get(0) ? "Email đã được sử dụng. Hãy tra cứu hồ sơ học sinh theo email."
+                    : "Email thuộc hồ sơ đã xóa. Hãy liên hệ giáo vụ để kiểm tra.");
+        }
+    }
+
     private void validateAdmission(StudentInput student,boolean requireOpen) {
         var terms=db.query("SELECT * FROM semester WHERE ? BETWEEN start_date AND end_date"+(requireOpen?" FOR SHARE":""),
                 SchoolController.SEMESTER,student.admittedOn());
@@ -235,6 +245,7 @@ public class StudentsController {
         var semester=terms.get(0);
         if (requireOpen&&!"OPEN".equals(semester.status())) throw conflict("Chỉ được tiếp nhận trực tiếp học sinh trong học kỳ đang mở.");
         int age=Period.between(student.dob(),student.admittedOn()).getYears();
-        if (age<semester.minAge()||age>semester.maxAge()) throw bad("Tuổi học sinh nằm ngoài quy định của học kỳ tiếp nhận.");
+        if (age<semester.minAge()||age>semester.maxAge()) throw bad("Ngày sinh không hợp lệ. Học sinh "+age+" tuổi tại ngày tiếp nhận, yêu cầu từ "
+                +semester.minAge()+" đến "+semester.maxAge()+" tuổi.");
     }
 }

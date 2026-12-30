@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Result } from "antd";
+import { Button, Result } from "antd";
 import type { ReactNode } from "react";
 import { firstPath, type AdminPath, type AppPath } from "./auth/access";
 import { useSession } from "./auth/context";
@@ -75,9 +75,11 @@ const previousAdminRoutes = {
 } as const satisfies Record<string, AdminPath>;
 
 function HomePage() {
-  const { actor } = useSession();
+  const { actor, end } = useSession();
   const path = firstPath(actor);
-  return path ? <Navigate to={path} replace /> : <Result status="403" title="Tài khoản chưa được cấp quyền" />;
+  return path ? <Navigate to={path} replace /> : <Result status="403" title="Tài khoản chưa được cấp quyền"
+    subTitle="Liên hệ quản trị viên để được cấp quyền hoặc đăng nhập bằng tài khoản khác."
+    extra={<Button type="primary" onClick={end}>Đăng xuất</Button>} />;
 }
 
 export default function App() {

@@ -166,13 +166,13 @@ public class SchoolController {
             throw conflict("Hạn nhập điểm đã qua. Điều chỉnh điểm bằng quy trình xét duyệt.");
         }
         if (maxSize!=old.maxClassSize()) {
-            Integer largest=db.queryForObject("""
-                    SELECT COALESCE(MAX(s.total),0) FROM (
-                        SELECT COUNT(*) AS total FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
-                        WHERE c.semester_id=? AND d.valid_to IS NULL GROUP BY c.id
-                    ) s
-                    """,Integer.class,semesterId);
-            if (largest!=null&&largest>maxSize) throw conflict("Giới hạn mới thấp hơn sĩ số của một lớp hiện tại.");
+            var conflicts=db.query("""
+                    SELECT c.name,COUNT(*) AS total FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                    WHERE c.semester_id=? AND d.valid_to IS NULL GROUP BY c.id,c.name HAVING COUNT(*)>?
+                    ORDER BY total DESC,c.name LIMIT 1
+                    """,(r,n)->"Lớp "+r.getString("name")+" có "+r.getInt("total")
+                    +" học sinh, vượt giới hạn mới là "+maxSize+".",semesterId,maxSize);
+            if (!conflicts.isEmpty()) throw conflict(conflicts.get(0));
         }
         db.update("""
                 UPDATE semester SET start_date=?,end_date=?,status=?,min_age=?,max_age=?,max_class_size=?,
@@ -203,6 +203,7 @@ public class SchoolController {
         for (Semester term:terms) {
             Semester locked=findSemester(db,term.id(),true);
             if (!locked.status().equals("CLOSED")) {
+                checkClassName(locked.id(),name,null);
                 db.update("INSERT INTO class_term(semester_id,grade_id,name) VALUES (?,?,?)",locked.id(),grade,name);
             }
         }
@@ -216,12 +217,23 @@ public class SchoolController {
         access.requireStaff("SCHOOL_WRITE");
         ClassInfo alias=findClass(id,classId);
         String name=required(body.name(),255,"Tên lớp");
+        for (Semester term:listSemesters(id)) {
+            Semester locked=findSemester(db,term.id(),true);
+            if (!locked.status().equals("CLOSED")) checkClassName(locked.id(),name,alias.name());
+        }
         int affected=db.update("""
                 UPDATE class_term c JOIN semester s ON s.id=c.semester_id SET c.name=?
                 WHERE s.school_year_id=? AND c.grade_id=? AND c.name=? AND s.status<>'CLOSED'
                 """,name,id,alias.grade().id(),alias.name());
         if (affected==0 && !name.equals(alias.name())) throw conflict("Lớp thuộc học kỳ đã đóng.");
         return data(detail(id));
+    }
+
+    private void checkClassName(int semesterId,String name,String previous) {
+        if (!integers(db,"SELECT id FROM class_term WHERE semester_id=? AND name=? AND (? IS NULL OR name<>?) FOR UPDATE",
+                semesterId,name,previous,previous).isEmpty()) {
+            throw conflict("Tên lớp "+name+" đã tồn tại trong học kỳ này.");
+        }
     }
 
     @DeleteMapping("/{id}/class/{classId}")
@@ -252,6 +264,8 @@ public class SchoolController {
         String code=required(body.subjectId(),255,"Mã môn");
         var catalogSubject=one(db,"SELECT name,weight FROM subject WHERE id=? AND is_active=TRUE",
                 (r,n)->new SemesterSubject(0,semesterId,code,r.getString("name"),r.getBigDecimal("weight")),"môn học đang sử dụng",code);
+        if (!integers(db,"SELECT id FROM semester_subject WHERE semester_id=? AND (subject_id=? OR subject_name=?) FOR UPDATE",
+                semesterId,code,catalogSubject.name()).isEmpty()) throw conflict("Mã hoặc tên môn đã có trong học kỳ này.");
         int id=insert(db,"INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight) VALUES(?,?,?,?)",
                 semesterId,code,catalogSubject.name(),body.weight()==null?catalogSubject.weight():weight(body.weight()));
         return data(one(db,"SELECT * FROM semester_subject WHERE id=?",SUBJECT,"môn học theo học kỳ",id));
@@ -263,7 +277,11 @@ public class SchoolController {
         access.requireStaff("SCHOOL_WRITE");
         requireEditable(findSemester(db,semesterId,true));
         one(db,"SELECT * FROM semester_subject WHERE id=? AND semester_id=?",SUBJECT,"môn học theo học kỳ",assignmentId,semesterId);
-        db.update("DELETE FROM semester_subject WHERE id=? AND semester_id=?",assignmentId,semesterId);
+        try {
+            db.update("DELETE FROM semester_subject WHERE id=? AND semester_id=?",assignmentId,semesterId);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw conflict("Môn học đã được phân công hoặc có bảng điểm trong học kỳ này.");
+        }
         return data(null);
     }
 
@@ -340,7 +358,7 @@ public class SchoolController {
         if (semester.status().equals("CLOSED")) throw conflict("Học kỳ đã đóng.");
     }
 
-    static boolean validScore(BigDecimal score) {
+    public static boolean validScore(BigDecimal score) {
         return score!=null&&score.compareTo(BigDecimal.ZERO)>=0&&score.compareTo(BigDecimal.TEN)<=0&&score.stripTrailingZeros().scale()<=2;
     }
 

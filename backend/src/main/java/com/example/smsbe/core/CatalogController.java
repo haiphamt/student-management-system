@@ -22,20 +22,20 @@ public class CatalogController {
     record ScoreType(int id,String type,BigDecimal weight,boolean referenced) {}
     record ScoreTypeInput(String type,BigDecimal weight) {}
 
-    private static final Map<String,String> PARAMS=Map.of("minage","minAge","maxage","maxAge","minscorepass","minScorePass","maxtotal","maxTotal");
+    private static final Map<String,String> PARAMS=Map.of("minage","minAge","maxage","maxAge","minscorepass","minScorePass","termpassscore","termPassScore","maxtotal","maxTotal");
     private static final Set<Integer> GRADES=Set.of(10,11,12);
     private final JdbcTemplate db;
     private final Access access;
 
     public CatalogController(JdbcTemplate db,Access access) { this.db=db;this.access=access; }
 
-    @GetMapping("/{parameter:minage|maxage|minscorepass|maxtotal}")
+    @GetMapping("/{parameter:minage|maxage|minscorepass|termpassscore|maxtotal}")
     ResponseWrapper<BigDecimal> number(@PathVariable String parameter) {
         access.require("CONFIG_VIEW");
         return data(getNumber(PARAMS.get(parameter)));
     }
 
-    @PutMapping("/{parameter:minage|maxage|minscorepass|maxtotal}")
+    @PutMapping("/{parameter:minage|maxage|minscorepass|termpassscore|maxtotal}")
     @Transactional
     ResponseWrapper<BigDecimal> putNumber(@PathVariable String parameter,@RequestBody BigDecimal value) {
         access.require("CONFIG_WRITE");
@@ -44,7 +44,7 @@ public class CatalogController {
         switch (parameter) {
             case "minage" -> { if (!whole(value,0,120)||value.compareTo(getNumber("maxAge"))>0) throw bad("Tuổi tối thiểu phải nhỏ hơn hoặc bằng tuổi tối đa."); }
             case "maxage" -> { if (!whole(value,0,120)||value.compareTo(getNumber("minAge"))<0) throw bad("Tuổi tối đa phải lớn hơn hoặc bằng tuổi tối thiểu."); }
-            case "minscorepass" -> { if (!SchoolController.validScore(value)) throw bad("Điểm đạt phải từ 0 đến 10."); }
+            case "minscorepass","termpassscore" -> { if (!SchoolController.validScore(value)) throw bad("Điểm đạt phải từ 0 đến 10."); }
             case "maxtotal" -> { if (!whole(value,1,2000)) throw bad("Sĩ số tối đa phải là số nguyên dương."); }
             default -> throw bad("Tham số không hợp lệ.");
         }
@@ -87,29 +87,74 @@ public class CatalogController {
         if (grade==null||!GRADES.contains(grade)) throw bad("Khối lớp phải là 10, 11 hoặc 12.");
     }
 
-    @GetMapping("/subject") ResponseWrapper<List<Subject>> subjects() {
-        access.require("CONFIG_VIEW");return data(listSubjects());
+    record OpenRules(String year, int term, int minAge, int maxAge, int maxClassSize,
+                     BigDecimal subjectPassScore, BigDecimal termPassScore) {}
+
+    @GetMapping("/open-rules")
+    ResponseWrapper<List<OpenRules>> openRules() {
+        access.require("CONFIG_VIEW");
+        return data(db.query("""
+                SELECT y.year,s.term,s.min_age,s.max_age,s.max_class_size,s.subject_pass_score,s.term_pass_score
+                FROM semester s JOIN school_year y ON y.id=s.school_year_id
+                WHERE s.status='OPEN' ORDER BY s.start_date DESC
+                """,(rs,i)->new OpenRules(rs.getString(1),rs.getInt(2)+1,rs.getInt(3),rs.getInt(4),
+                        rs.getInt(5),rs.getBigDecimal(6),rs.getBigDecimal(7))));
     }
 
-    @PostMapping("/subject") ResponseWrapper<List<Subject>> createSubject(@RequestBody Subject body) {
+    @GetMapping("/subject")
+    ResponseWrapper<List<Subject>> subjects(@RequestParam(defaultValue="true") boolean active) {
+        access.require("CONFIG_VIEW");
+        return data(listSubjects(active));
+    }
+
+    @PostMapping("/subject")
+    @Transactional
+    ResponseWrapper<List<Subject>> createSubject(@RequestBody Subject body) {
         access.require("CONFIG_WRITE");
-        db.update("INSERT INTO subject(id,name,weight) VALUES(?,?,?)",required(body.id(),255,"Mã môn"),
-                required(body.subject(),255,"Tên môn"),weight(body.efficient()));
-        return data(listSubjects());
+        String id=required(body.id(),255,"Mã môn");
+        String name=required(body.subject(),255,"Tên môn");
+        if (id.contains("/") || id.contains("\\") || id.equals(".") || id.equals("..")) throw bad("Mã môn không hợp lệ.");
+        checkSubject(id,name,true);
+        db.update("INSERT INTO subject(id,name,weight) VALUES(?,?,?)",id,name,weight(body.efficient()));
+        return data(listSubjects(true));
     }
 
-    @PutMapping("/subject/{id}") ResponseWrapper<List<Subject>> updateSubject(@PathVariable String id,@RequestBody Subject body) {
+    @PutMapping("/subject/{id}")
+    @Transactional
+    ResponseWrapper<List<Subject>> updateSubject(@PathVariable String id,@RequestBody Subject body) {
         access.require("CONFIG_WRITE");
-        db.update("UPDATE subject SET name=?,weight=? WHERE id=?",required(body.subject(),255,"Tên môn"),weight(body.efficient()),id);
-        return data(listSubjects());
+        String name=required(body.subject(),255,"Tên môn");
+        checkSubject(id,name,false);
+        db.update("UPDATE subject SET name=?,weight=? WHERE id=? AND is_active=TRUE",name,weight(body.efficient()),id);
+        return data(listSubjects(true));
     }
 
-    @DeleteMapping("/subject/{id}") ResponseWrapper<List<Subject>> removeSubject(@PathVariable String id) {
-        access.require("CONFIG_WRITE");db.update("UPDATE subject SET is_active=FALSE WHERE id=?",id);return data(listSubjects());
+    private void checkSubject(String id,String name,boolean creating) {
+        var conflicts=db.query("""
+                SELECT id=?,is_active FROM subject WHERE (id=? AND ?) OR (name=? AND id<>?) FOR UPDATE
+                """,(r,i)->(r.getBoolean(1)?"Mã môn":"Tên môn")+(r.getBoolean(2)?" đã tồn tại.":
+                " thuộc môn đã ngừng sử dụng. Hãy khôi phục trong danh sách bên dưới."),id,id,creating,name,id);
+        if (!conflicts.isEmpty()) throw conflict(conflicts.get(0));
     }
 
-    private List<Subject> listSubjects() {
-        return db.query("SELECT id,name,weight FROM subject WHERE is_active=TRUE ORDER BY name",(r,n)->new Subject(r.getString(1),r.getString(2),r.getBigDecimal(3)));
+    @DeleteMapping("/subject/{id}")
+    ResponseWrapper<List<Subject>> removeSubject(@PathVariable String id) {
+        access.require("CONFIG_WRITE");
+        db.update("UPDATE subject SET is_active=FALSE WHERE id=?",id);
+        return data(listSubjects(true));
+    }
+
+    @PostMapping("/subject/{id}/restore")
+    ResponseWrapper<List<Subject>> restoreSubject(@PathVariable String id) {
+        access.require("CONFIG_WRITE");
+        if (db.update("UPDATE subject SET is_active=TRUE WHERE id=? AND is_active=FALSE",id)==0)
+            throw conflict("Môn học không còn trong danh sách ngừng sử dụng.");
+        return data(listSubjects(true));
+    }
+
+    private List<Subject> listSubjects(boolean active) {
+        return db.query("SELECT id,name,weight FROM subject WHERE is_active=? ORDER BY name",
+                (r,n)->new Subject(r.getString(1),r.getString(2),r.getBigDecimal(3)),active);
     }
 
     @GetMapping("/scoreType") ResponseWrapper<List<ScoreType>> scoreTypes() {

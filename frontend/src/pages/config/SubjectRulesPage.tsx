@@ -12,12 +12,14 @@ import {
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { StopOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import {
   addSubject,
   deleteSubject,
   getSubjects,
+  getInactiveSubjects,
+  restoreSubject,
   updateSubject,
 } from "../../api/config";
 import { problem as extractError } from "../../api/requests";
@@ -29,13 +31,16 @@ export default function SubjectRulesPage() {
   const { actor } = useSession();
   const writable = can(actor, "CONFIG_WRITE");
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [inactive, setInactive] = useState<Subject[]>([]);
   const [modal, setModal] = useState<{ open: boolean; editing?: Subject }>({ open: false });
   const [form] = Form.useForm();
   const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
     let active = true;
-    void getSubjects().then((list) => { if (active) setSubjects(list); })
+    void Promise.all([getSubjects(), getInactiveSubjects()]).then(([list, stopped]) => {
+      if (active) { setSubjects(list); setInactive(stopped); }
+    })
       .catch(() => { if (active) messageApi.error("Không tải được danh sách môn học"); });
     return () => { active = false; };
   }, [messageApi]);
@@ -53,7 +58,11 @@ export default function SubjectRulesPage() {
       form.resetFields();
       messageApi.success("Đã lưu môn học");
     } catch (err) {
-      messageApi.error(extractError(err, "Lưu môn học thất bại"));
+      const reason = extractError(err, "Lưu môn học thất bại");
+      const field = reason.startsWith("Mã môn") ? "id" : reason.startsWith("Tên môn") ? "subject"
+        : reason.startsWith("Hệ số") ? "efficient" : undefined;
+      if (field) form.setFields([{ name: field, errors: [reason] }]);
+      else messageApi.error(reason);
     }
   };
 
@@ -63,7 +72,20 @@ export default function SubjectRulesPage() {
     { title: "Môn", dataIndex: "subject", key: "subject" },
     { title: "Hệ số môn mặc định", dataIndex: "efficient", key: "efficient", align: "center" },
   ];
+  const stoppedColumns = [...columns];
   if (writable) {
+    stoppedColumns.push({
+      title: "Thao tác", key: "restore",
+      render: (_, row) => <Button type="link" size="small" aria-label={"Khôi phục môn " + row.subject} onClick={async () => {
+        try {
+          setSubjects(await restoreSubject(row.id));
+          setInactive(list => list.filter(item => item.id !== row.id));
+          messageApi.success("Đã khôi phục môn học");
+        } catch (error) {
+          messageApi.error(extractError(error, "Không khôi phục được môn học"));
+        }
+      }}>Khôi phục</Button>,
+    });
     columns.push({
       title: "Thao tác",
       key: "action",
@@ -81,18 +103,21 @@ export default function SubjectRulesPage() {
             }}
           />
           <Popconfirm
-            title="Xoá môn học?"
+            title={"Ngừng sử dụng môn " + r.subject + "?"}
+            description="Các học kỳ đã tạo và điểm đã nhập được giữ nguyên."
+            okText="Ngừng sử dụng" cancelText="Hủy"
             onConfirm={async () => {
               if (!writable) return;
               try {
                 setSubjects(await deleteSubject(r.id));
-                messageApi.success("Đã xoá");
+                setInactive(list => [...list, r]);
+                messageApi.success("Đã ngừng sử dụng môn học");
               } catch (err) {
-                messageApi.error(extractError(err, "Xoá thất bại"));
+                messageApi.error(extractError(err, "Không ngừng được môn học"));
               }
             }}
           >
-            <Button type="text" danger size="small" icon={<DeleteOutlined />} aria-label={`Xoá môn ${r.subject}`} />
+            <Button type="text" danger size="small" icon={<StopOutlined />} title="Ngừng sử dụng" aria-label={`Ngừng sử dụng môn ${r.subject}`} />
           </Popconfirm>
         </Space>
       ),
@@ -125,11 +150,16 @@ export default function SubjectRulesPage() {
             </Button>
           </div>
         )}
+        {inactive.length > 0 && <>
+          <h3>Đã ngừng sử dụng</h3>
+          <Table rowKey="id" size="small" pagination={false} scroll={{ x: "max-content" }} columns={stoppedColumns} dataSource={inactive} />
+        </>}
       </Card>
 
       <Modal
         className="sms-form-dialog"
         title={modal.editing ? "Chỉnh sửa môn học" : "Thêm môn học"}
+        forceRender
         open={writable && modal.open}
         onOk={submit}
         onCancel={() => setModal({ open: false })}

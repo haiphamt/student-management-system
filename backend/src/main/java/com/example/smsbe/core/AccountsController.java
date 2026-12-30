@@ -15,6 +15,8 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.text.Normalizer;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -93,7 +95,7 @@ public class AccountsController {
             throw conflict("Tên đăng nhập đã được sử dụng.");
         }
         String roleCode=roleCode(body.role());
-        int roleId=one(db,"SELECT id FROM app_role WHERE code=?",(r,n)->r.getInt(1),"nhóm quyền",roleCode);
+        int roleId=one(db,"SELECT id FROM app_role WHERE code=? FOR SHARE",(r,n)->r.getInt(1),"nhóm quyền",roleCode);
         Integer studentId=body.studentId();
         if (body.studentCode()!=null && !body.studentCode().isBlank()) {
             if (!Access.STUDENT.equals(roleCode)) throw bad("Mã học sinh chỉ áp dụng cho tài khoản học sinh.");
@@ -145,8 +147,10 @@ public class AccountsController {
     @Transactional
     ResponseWrapper<Role> createRole(@RequestBody CreateRole body) {
         admin("ROLE_MANAGE");
-        String code=roleCode(body.code());
-        String name=required(body.name(),100,"Tên nhóm quyền");
+        String code=body.code()==null || body.code().isBlank()
+                ? "VT_"+UUID.randomUUID().toString().replace("-","").substring(0,12).toUpperCase(Locale.ROOT)
+                : roleCode(body.code());
+        String name=uniqueRoleName(body.name(),null);
         List<Integer> permissionIds=permissionIds(code,body.permissions());
         int id;
         try {
@@ -161,8 +165,8 @@ public class AccountsController {
     @Transactional
     ResponseWrapper<Role> editRole(@PathVariable String roleCode,@RequestBody EditRole body) {
         admin("ROLE_MANAGE");
+        String name=uniqueRoleName(body.name(),roleCode(roleCode));
         Role role=lockedRole(roleCode);
-        String name=required(body.name(),100,"Tên nhóm quyền");
         List<Integer> permissionIds=permissionIds(role.code(),body.permissions());
         db.update("UPDATE app_role SET name=? WHERE id=?",name,role.id());
         return data(savePermissions(new Role(role.id(),role.code(),name,List.of()),permissionIds));
@@ -174,6 +178,38 @@ public class AccountsController {
         admin("ROLE_MANAGE");
         Role role=lockedRole(roleCode);
         return data(savePermissions(role,permissionIds(role.code(),body.permissions())));
+    }
+
+    private static final Set<String> BUILT_IN_ROLES=Set.of(Access.ADMIN,Access.TEACHER,
+            Access.ACADEMIC_STAFF,Access.STUDENT,"SCHOOL_LEADERSHIP");
+
+    @DeleteMapping("/roles/{code}")
+    @Transactional
+    ResponseWrapper<Void> deleteRole(@PathVariable String code) {
+        admin("ROLE_MANAGE");
+        Role role=lockedRole(code);
+        if (BUILT_IN_ROLES.contains(role.code())) throw conflict("Không thể xóa vai trò hệ thống.");
+        if (!integers(db,"SELECT id FROM app_user WHERE role_id=? LIMIT 1 FOR UPDATE",role.id()).isEmpty()) {
+            throw conflict("Vai trò này đang gắn với tài khoản. Hãy đổi vai trò của các tài khoản đó trước khi xóa.");
+        }
+        db.update("DELETE FROM role_permission WHERE role_id=?",role.id());
+        db.update("DELETE FROM app_role WHERE id=?",role.id());
+        return data(null);
+    }
+
+    static String normalizeRoleName(String raw) {
+        return Normalizer.normalize(required(raw,100,"Tên vai trò"),Normalizer.Form.NFC)
+                .replaceAll("(?U)\\s+"," ").trim();
+    }
+
+    private String uniqueRoleName(String raw, String editing) {
+        String name=normalizeRoleName(raw);
+        if (name.isEmpty()) throw bad("Nhập tên vai trò.");
+        // Serialize name changes using the small role catalog, including the permanent system rows.
+        var duplicates=db.query("SELECT code,name FROM app_role ORDER BY id FOR UPDATE",
+                (rs,i)->!rs.getString(1).equals(editing) && normalizeRoleName(rs.getString(2)).equalsIgnoreCase(name));
+        if (duplicates.contains(true)) throw conflict("Tên vai trò đã tồn tại. Vui lòng chọn tên khác.");
+        return name;
     }
 
     private Role lockedRole(String code) {

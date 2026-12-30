@@ -1,6 +1,8 @@
 import { Button, Card, Col, DatePicker, Form, Input, Row, Select, message } from "antd";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { canOpen } from "../../auth/access";
+import { useSession } from "../../auth/context";
 import dayjs from "dayjs";
 import { addStudent } from "../../api/students";
 import { problem } from "../../api/requests";
@@ -16,11 +18,14 @@ interface FormValues {
 }
 
 export default function AddStudentPage() {
+  const { actor } = useSession();
+  const [lookup, setLookup] = useState<string>();
   const [form] = Form.useForm<FormValues>();
   const [loading, setLoading] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
 
   const onFinish = async (values: FormValues) => {
+    setLookup(undefined);
     setLoading(true);
     try {
       const added = await addStudent({
@@ -35,7 +40,12 @@ export default function AddStudentPage() {
       messageApi.success(`Đã tiếp nhận học sinh mã ${displayStudentCode(added)}`);
       form.resetFields();
     } catch (err) {
-      messageApi.error(problem(err, "Thêm học sinh thất bại"));
+      const reason = problem(err, "Thêm học sinh thất bại");
+      const field = reason.startsWith("Email") ? "email" : reason.startsWith("Ngày sinh") ? "dob"
+        : reason.includes("tiếp nhận") ? "admittedOn" : undefined;
+      if (field) form.setFields([{ name: field, errors: [reason] }]);
+      else messageApi.error(reason);
+      if (reason.startsWith("Email đã được sử dụng") && canOpen(actor, "/students")) setLookup(values.email.trim());
     } finally {
       setLoading(false);
     }
@@ -51,7 +61,8 @@ export default function AddStudentPage() {
         <div className="sms-student-form-import">
           <Link to="/students/import">Nhập hồ sơ học sinh từ Excel</Link>
         </div>
-        <Form form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} initialValues={{ admittedOn: dayjs() }} requiredMark>
+        {lookup && <p><Link to="/students" state={{ email: lookup }}>Tra cứu hồ sơ đã dùng email {lookup}</Link></p>}
+        <Form onValuesChange={changed => { if ("email" in changed) setLookup(undefined); }} form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} initialValues={{ admittedOn: dayjs() }} requiredMark>
           <Form.Item
             label="Họ và tên"
             name="name"

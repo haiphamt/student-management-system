@@ -118,6 +118,7 @@ export default function ClassListPage() {
     ...(write ? [{ title: "Hành động", render: (_: unknown, item: ClassDetail) => <Popconfirm title="Xóa học sinh khỏi danh sách lớp?" onConfirm={() => perform(() => removeClassDetail(item.id), () => reload("Đã xóa khỏi danh sách"), "Không xóa được học sinh khỏi lớp")}><Button danger type="link" size="small" disabled={busy}>Xóa</Button></Popconfirm> }] : []),
   ];
 
+  const full = roster.value && catalog.semester && roster.value.aclass.total >= catalog.semester.maxClassSize;
   return <PageCard title="Lập danh sách lớp">
     {holder}
     <div className="print-hide">
@@ -131,9 +132,11 @@ export default function ClassListPage() {
             onChange={(id) => setQuery({ yearId: String(year), semesterId: String(semesterId), classTermId: String(id) })} />
         </Col>
       </SchoolClassFilters>
+      {full && write && <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+        title={"Lớp đã đủ " + roster.value?.aclass.total + "/" + catalog.semester?.maxClassSize + " học sinh. Hãy chọn lớp khác hoặc điều chỉnh sĩ số học kỳ."} />}
       {rosterError && <Alert type="error" showIcon title={rosterError} style={{ marginBottom: 12 }} />}
       {(ready || (write && semesterId != null)) && <Space wrap style={{ marginBottom: 12 }}>
-        {ready && write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" disabled={busy} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
+        {ready && write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" status={full ? "error" : undefined} disabled={busy || full} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
         {ready && write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
         {write && semesterId != null && <Button type={ready ? "default" : "primary"}
           disabled={busy || catalog.semester?.status === "CLOSED" || !catalog.classes.value?.length}

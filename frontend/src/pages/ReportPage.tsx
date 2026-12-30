@@ -12,15 +12,18 @@ import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 
 function reportColumns(open?: (row: ReportRow, filter: ReportFilter) => void): ColumnsType<ReportRow> {
-  const count = (field: "total" | "passed" | "missing", label: string) => (_: unknown, row: ReportRow) =>
-    open && row[field] > 0
+  const count = (field: ReportFilter, label: string) => (_: unknown, row: ReportRow) => {
+    const value = field === "failed" ? row.total - row.passed : row[field];
+    return open && value > 0
       ? <Button type="link" size="small" style={{ padding: 0, height: "auto", fontVariantNumeric: "tabular-nums" }}
-          aria-label={`Xem ${row[field]} học sinh${label} ${row.classTermId ? "lớp " : ""}${row.className}`} onClick={() => open(row, field)}>{row[field]}</Button>
-      : row[field];
+          aria-label={`Xem ${value} học sinh${label} ${row.classTermId ? "lớp " : ""}${row.className}`} onClick={() => open(row, field)}>{value}</Button>
+      : value;
+  };
   return [
     { title: "Lớp", dataIndex: "className" },
     { title: "Sĩ số", dataIndex: "total", render: count("total", ""), align: "right" },
     { title: "Số đạt", dataIndex: "passed", render: count("passed", " đạt"), align: "right" },
+    { title: "Chưa đạt", key: "failed", render: count("failed", " chưa đạt"), align: "right" },
     { title: "Tỷ lệ đạt", render: (_, row) => row.total > 0 ? `${Number(row.rate).toFixed(2).replace(".", ",")}%` : "–", align: "right" },
     { title: "Học sinh thiếu điểm", dataIndex: "missing", render: count("missing", " thiếu điểm"), align: "right" },
   ];
@@ -99,8 +102,8 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
         {!gradeOnly && can(actor, "REPORT_PUBLISH") && <Popconfirm title="Lưu bản báo cáo chính thức?" description={(report.value.rows ?? []).some((row) => row.missing > 0) ? "Bản tổng kết tính 0 ở các cột hoặc môn còn thiếu điểm." : undefined} disabled={!report.value.ready} onConfirm={publish}><Button type="primary" disabled={!report.value.ready} loading={saving}>Phát hành báo cáo</Button></Popconfirm>}
         <Button onClick={() => window.print()}>In báo cáo</Button>
         <ReportExport filename={bySubject ? "Tong_ket_mon" : "Tong_ket_hoc_ky"} caption={meta} disabled={!rows.length}
-          sheets={() => [{ name: bySubject ? "BM5.1" : "BM5.2", headers: ["Lớp", "Sĩ số", "Số đạt", "Tỷ lệ đạt", "Học sinh thiếu điểm"],
-            rows: displayed.map(row => [row.className, row.total, row.passed,
+          sheets={() => [{ name: bySubject ? "BM5.1" : "BM5.2", headers: ["Lớp", "Sĩ số", "Số đạt", "Chưa đạt", "Tỷ lệ đạt", "Học sinh thiếu điểm"],
+            rows: displayed.map(row => [row.className, row.total, row.passed, row.total - row.passed,
               row.total ? { value: row.rate / 100, format: "0.00%" } : null, row.missing]) }]} />
         {gradeOnly && can(actor, "REPORT_PUBLISH") && <span>Để phát hành, chọn một lớp hoặc bỏ lọc khối.</span>}
       </Space>}
@@ -108,11 +111,11 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
     {detail && semesterText && <ReportDetailsModal {...detail} scope={selection()} yearId={semesterText.schoolYearId} grade={grade}
       caption={[semesterText && semesterLabel(semesterText), subjectText].filter(Boolean).join(" · ")}
       onClose={() => setDetail(undefined)} onRefresh={() => { setDetail(undefined); setRevision(old => old + 1); }} />}
-    {rows.some(row => row.total > 0) && <p className="print-hide">Chọn sĩ số, số đạt hoặc số học sinh thiếu điểm để xem danh sách.</p>}
+    {rows.some(row => row.total > 0) && <p className="print-hide">Chọn sĩ số, số đạt, chưa đạt hoặc thiếu điểm để xem danh sách.</p>}
     {complete ? <div className="report-print">
       {report.value && <p><strong>{meta}</strong> · Ngày dữ liệu: {dayjs(report.value.asOf).format("DD/MM/YYYY")}</p>}
       <Table<ReportRow> rowKey="classTermId" loading={report.loading} dataSource={displayed} rowClassName={row => row === summary ? "report-total" : ""} columns={reportColumns((row, filter) => setDetail({ row, filter }))} size="small" scroll={{ x: "max-content" }} pagination={false} />
-      {rows.some((row) => row.missing > 0) && <p>Điểm còn thiếu được tính là 0 trong phần tổng kết.</p>}
+      {rows.some((row) => row.missing > 0) && <p>Điểm còn thiếu được tính là 0. Học sinh thiếu điểm vẫn được tính vào nhóm đạt hoặc chưa đạt.</p>}
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={bySubject ? "Chọn học kỳ và môn để xem báo cáo" : "Chọn học kỳ để xem báo cáo"} />}
     {!gradeOnly && (report.value?.publications.length ?? 0) > 0 && <div className="print-hide" style={{ marginTop: 16 }}>
       <h3>Bản phát hành</h3>

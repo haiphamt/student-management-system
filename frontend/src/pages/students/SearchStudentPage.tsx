@@ -47,8 +47,8 @@ export default function SearchStudentPage() {
           />
           <Input.Search
             allowClear
-            aria-label="Mã học sinh, họ tên hoặc lớp"
-            placeholder="MSHS, họ tên hoặc lớp"
+            aria-label="Mã học sinh, họ tên, email hoặc lớp"
+            placeholder="MSHS, họ tên, email hoặc lớp"
             enterButton="Tìm"
             onSearch={(value) => {
               setPage(1);

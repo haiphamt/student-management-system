@@ -80,6 +80,11 @@ public class WorkflowController {
         return ok(reports.preview(new AcademicReports.Scope(semesterId,semesterSubjectId,classTermId)));
     }
 
+    @PostMapping("/reports/rule-preview")
+    public ResponseWrapper<?> previewRules(@RequestBody AcademicReports.RuleChange change) {
+        return ok(reports.previewRules(change));
+    }
+
     @GetMapping("/reports/details")
     public ResponseWrapper<?> reportDetails(@RequestParam int semesterId, @RequestParam(required=false) Integer classTermId,
                                              @RequestParam(required=false) Integer grade,

@@ -1,4 +1,5 @@
 import { Alert, Button, Checkbox, Collapse, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, message } from "antd";
+import { useLocation } from "react-router-dom";
 import { useCallback, useState } from "react";
 import { addClassToYear, createSchoolYear, getSchoolYear, getSchoolYears, removeClassFromYear, updateClassInYear, updateSchoolYear } from "../api/schoolYears";
 import { problem } from "../api/requests";
@@ -17,6 +18,7 @@ const yearOptions = Array.from({ length: 11 }, (_, index) => {
 });
 
 export default function SchoolYearPage() {
+  const { state } = useLocation();
   const { actor } = useSession();
   const writable = can(actor, "SCHOOL_WRITE");
   const [yearId, setYearId] = useState<number>();
@@ -67,7 +69,9 @@ export default function SchoolYearPage() {
       refresh();
       notice.success("Đã lưu lớp");
     } catch (error) {
-      notice.error(problem(error, "Không lưu được lớp"));
+      const reason = problem(error, "Không lưu được lớp");
+      if (reason.startsWith("Tên lớp")) classForm.setFields([{ name: "name", errors: [reason] }]);
+      else notice.error(reason);
     } finally {
       setBusy(false);
     }
@@ -91,7 +95,7 @@ export default function SchoolYearPage() {
       {writable && detail.value && <Button onClick={() => showYear(detail.value!)}>Sửa năm học</Button>}
     </Space>
     {(years.error || detail.error) && <Alert type="error" showIcon title={years.error || detail.error} />}
-    {detail.value && <Tabs items={[
+    {detail.value && <Tabs defaultActiveKey={state?.tab === "semesters" ? "semesters" : undefined} items={[
       { key: "semesters", label: "Học kỳ và môn áp dụng", children: <SemesterSettings semesters={detail.value.semesters ?? []} writable={writable} refresh={refresh} /> },
       { key: "classes", label: "Danh sách lớp", children: <Collapse key={activeYear} defaultActiveKey={detail.value.grades.slice(0, 1).map((grade) => String(grade.id))} items={detail.value.grades.map((grade) => ({
         key: String(grade.id),

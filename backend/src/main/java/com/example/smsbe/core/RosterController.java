@@ -366,7 +366,7 @@ public class RosterController {
                             WHERE c.semester_id=? AND d.student_id=?
                             """,Integer.class,target.semesterId(),id)>0) {
                         error="Học sinh đã được phân lớp trong học kỳ đích.";
-                    } else if (occupied+additions.size()>=semester.maxClassSize()) error="Vượt sĩ số tối đa của lớp.";
+                    } else if (occupied+additions.size()>=semester.maxClassSize()) error="Lớp "+target.name()+" đã đủ "+semester.maxClassSize()+"/"+semester.maxClassSize()+" học sinh.";
                     else additions.add(id);
                 }
             }

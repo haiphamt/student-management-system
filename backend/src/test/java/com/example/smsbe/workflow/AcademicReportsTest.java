@@ -14,6 +14,21 @@ class AcademicReportsTest {
     }
 
     @Test
+    void rulePreviewUsesSeparateThresholdsAndRecalculatesRounding() {
+        var subjects = List.of(new AcademicReports.Subject(1,BigDecimal.ONE,"Toán"));
+        var current = new AcademicWorkflow.Semester(1,null,null,"OPEN",1,
+                new BigDecimal("5"),new BigDecimal("6"),"WEIGHTED_PER_SCORE",null);
+        var change = new AcademicReports.RuleChange(1,new BigDecimal("5"),new BigDecimal("4.95"),2,40,15,20);
+        var subject = new AcademicReports.ImpactCounter("Toán",subjects,true);
+        var term = new AcademicReports.ImpactCounter("HK",subjects,false);
+        var marks = Map.of(1,List.of(score("1","4.9",true),score("1","5",true)));
+        subject.compare(marks,current,change,true);
+        term.compare(marks,current,change,true);
+        assertEquals(new AcademicReports.Comparison("Toán",1,0,1),subject.result());
+        assertEquals(new AcademicReports.Comparison("HK",0,1,1),term.result());
+    }
+
+    @Test
     void eachAssessmentContributesUsingItsStoredWeightIncludingZero() {
         var marks = List.of(score("1","0",true),score("1","9",true),score("2","9",true));
         assertEquals(new BigDecimal("6.75"), AcademicReports.subjectAverage(marks));
