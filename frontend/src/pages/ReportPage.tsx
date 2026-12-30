@@ -6,19 +6,30 @@ import { getPublication, getReport, getWorkflow, publishReport, semesterLabel, t
 import { problem } from "../api/requests";
 import { can } from "../auth/access";
 import { useSession } from "../auth/context";
+import ReportDetailsModal, { type ReportFilter } from "./ReportDetailsModal";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 
-const columns: ColumnsType<ReportRow> = [
-  { title: "Lớp", dataIndex: "className" },
-  { title: "Sĩ số", dataIndex: "total", align: "right" },
-  { title: "Số đạt", dataIndex: "passed", align: "right" },
-  { title: "Tỷ lệ đạt", render: (_, row) => row.total > 0 ? `${Number(row.rate).toFixed(2)}%` : "–", align: "right" },
-  { title: "Học sinh thiếu điểm", dataIndex: "missing", align: "right" },
-];
+function reportColumns(open?: (row: ReportRow, filter: ReportFilter) => void): ColumnsType<ReportRow> {
+  const count = (field: "total" | "passed" | "missing", label: string) => (_: unknown, row: ReportRow) =>
+    open && row[field] > 0
+      ? <Button type="link" size="small" style={{ padding: 0, height: "auto", fontVariantNumeric: "tabular-nums" }}
+          aria-label={`Xem ${row[field]} học sinh${label} lớp ${row.className}`} onClick={() => open(row, field)}>{row[field]}</Button>
+      : row[field];
+  return [
+    { title: "Lớp", dataIndex: "className" },
+    { title: "Sĩ số", dataIndex: "total", render: count("total", ""), align: "right" },
+    { title: "Số đạt", dataIndex: "passed", render: count("passed", " đạt"), align: "right" },
+    { title: "Tỷ lệ đạt", render: (_, row) => row.total > 0 ? `${Number(row.rate).toFixed(2)}%` : "–", align: "right" },
+    { title: "Học sinh thiếu điểm", dataIndex: "missing", render: count("missing", " thiếu điểm"), align: "right" },
+  ];
+}
+
+const columns = reportColumns();
 
 export default function ReportPage({ bySubject }: { bySubject: boolean }) {
   const { actor } = useSession();
+  const [detail, setDetail] = useState<{ row: ReportRow; filter: ReportFilter }>();
   const [semester, setSemester] = useState<number>();
   const [subject, setSubject] = useState<number>();
   const [classTerm, setClassTerm] = useState<number>();
@@ -68,9 +79,13 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
         <Button onClick={() => window.print()}>In báo cáo</Button>
       </Space>}
     </div>
+    {detail && <ReportDetailsModal {...detail} scope={selection()}
+      caption={[semesterText && semesterLabel(semesterText), subjectText].filter(Boolean).join(" · ")}
+      onClose={() => setDetail(undefined)} onRefresh={() => { setDetail(undefined); setRevision(old => old + 1); }} />}
+    {report.value?.rows.some(row => row.total > 0) && <p className="print-hide">Chọn sĩ số, số đạt hoặc số học sinh thiếu điểm để xem danh sách.</p>}
     {complete ? <div className="report-print">
       {report.value && <p><strong>{meta}</strong> · Ngày dữ liệu: {dayjs(report.value.asOf).format("DD/MM/YYYY")}</p>}
-      <Table<ReportRow> rowKey="classTermId" loading={report.loading} dataSource={report.value?.rows ?? []} columns={columns} size="small" scroll={{ x: "max-content" }} pagination={false} />
+      <Table<ReportRow> rowKey="classTermId" loading={report.loading} dataSource={report.value?.rows ?? []} columns={reportColumns((row, filter) => setDetail({ row, filter }))} size="small" scroll={{ x: "max-content" }} pagination={false} />
       {report.value?.rows.some((row) => row.missing > 0) && <p>Điểm còn thiếu được tính là 0 trong phần tổng kết.</p>}
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={bySubject ? "Chọn học kỳ và môn để xem báo cáo" : "Chọn học kỳ để xem báo cáo"} />}
     {(report.value?.publications.length ?? 0) > 0 && <div className="print-hide" style={{ marginTop: 16 }}>

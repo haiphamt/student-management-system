@@ -1,0 +1,76 @@
+import { Alert, Button, Empty, Input, Modal, Select, Space, Table, Typography } from "antd";
+import { useCallback, useState } from "react";
+import { getReportDetails, type ReportRow, type ReportScope, type ReportStudent } from "../api/workflow";
+import { useRemote } from "../components/useRemote";
+
+export type ReportFilter = "total" | "passed" | "failed" | "missing";
+const scoreFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+
+interface Props {
+  row: ReportRow;
+  filter: ReportFilter;
+  scope: ReportScope;
+  caption: string;
+  onClose: () => void;
+  onRefresh: () => void;
+}
+
+export default function ReportDetailsModal({ row, filter, scope, caption, onClose, onRefresh }: Props) {
+  const [group, setGroup] = useState(filter);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const { semesterId, semesterSubjectId } = scope;
+  const load = useCallback(() => getReportDetails({ semesterId, semesterSubjectId, classTermId: row.classTermId }),
+    [semesterId, semesterSubjectId, row.classTermId]);
+  const { value, loading, error } = useRemote(load, "Không tải được chi tiết lớp.");
+  const students = value?.students ?? [];
+  const passed = students.filter(s => s.passed).length;
+  const missing = students.filter(s => s.missing).length;
+  const changed = value && (students.length !== row.total || passed !== row.passed || missing !== row.missing);
+  const keyword = search.trim().toLocaleLowerCase("vi");
+  const filtered = students.filter(s => {
+    if (group === "passed" && !s.passed) return false;
+    if (group === "failed" && s.passed) return false;
+    if (group === "missing" && !s.missing) return false;
+    return (s.studentCode + " " + s.name).toLocaleLowerCase("vi").includes(keyword);
+  });
+
+  return <Modal open title={`Chi tiết lớp ${row.className}`} width={900} onCancel={onClose}
+    footer={<Button onClick={onClose}>Đóng</Button>}>
+    <Typography.Paragraph type="secondary">{caption}
+      {value && ` · Ngưỡng đạt ${scoreFormat.format(value.threshold)}`}
+    </Typography.Paragraph>
+    {error && <Alert type="error" title={error} action={<Button onClick={onRefresh}>Tải lại báo cáo</Button>} />}
+    {changed && <Alert type="warning" title="Số liệu đã thay đổi từ khi mở báo cáo."
+      action={<Button onClick={onRefresh}>Tải lại báo cáo</Button>} />}
+    {!error && !changed && <>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Select<ReportFilter> aria-label="Nhóm học sinh" style={{ width: 190 }} value={group} disabled={loading}
+          onChange={next => { setGroup(next); setPage(1); }} options={[
+            { value: "total", label: `Tất cả (${students.length})` },
+            { value: "passed", label: `Đạt (${passed})` },
+            { value: "failed", label: `Chưa đạt (${students.length - passed})` },
+            { value: "missing", label: `Thiếu điểm (${missing})` },
+          ]} />
+        <Input allowClear aria-label="Tìm học sinh trong lớp" placeholder="MSHS hoặc họ tên" value={search}
+          onChange={event => { setSearch(event.target.value); setPage(1); }} />
+      </Space>
+      <Table<ReportStudent> rowKey="studentCode" size="small" loading={loading} dataSource={filtered}
+        scroll={{ x: 740, y: "45vh" }} pagination={{ current: page, onChange: setPage, pageSize: 10, showSizeChanger: false,
+          showTotal: count => `${count} học sinh` }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có học sinh phù hợp" /> }}
+        columns={[
+          { title: "MSHS", dataIndex: "studentCode", width: 110 },
+          { title: "Họ và tên", dataIndex: "name", width: 190 },
+          { title: semesterSubjectId == null ? "TB học kỳ" : "TB môn", align: "right", width: 100,
+            render: (_, s) => scoreFormat.format(s.score) },
+          { title: "Kết quả", width: 100, render: (_, s) => s.passed ? "Đạt" : "Chưa đạt" },
+          { title: "Môn và cột còn thiếu", render: (_, s) => s.missingColumns.length
+            ? s.missingColumns.map((gap, i) => <div key={i}>{gap}</div>) : "—" },
+        ]} />
+      {missing > 0 && <Typography.Text type="secondary">
+        Điểm thiếu được tính là 0 khi tổng kết. Học sinh thiếu điểm vẫn có thể đạt nếu điểm trung bình đủ ngưỡng.
+      </Typography.Text>}
+    </>}
+  </Modal>;
+}

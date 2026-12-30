@@ -80,6 +80,12 @@ public class WorkflowController {
         return ok(reports.preview(new AcademicReports.Scope(semesterId,semesterSubjectId,classTermId)));
     }
 
+    @GetMapping("/reports/details")
+    public ResponseWrapper<?> reportDetails(@RequestParam int semesterId, @RequestParam int classTermId,
+                                             @RequestParam(required=false) Integer semesterSubjectId) {
+        return ok(reports.details(semesterId,semesterSubjectId,classTermId));
+    }
+
     @GetMapping("/students/search")
     public ResponseWrapper<?> searchStudents(@RequestParam int schoolYearId,@RequestParam(defaultValue="") String keyword,
                                              @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="5") int size) {

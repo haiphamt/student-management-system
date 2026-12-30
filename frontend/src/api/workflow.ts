@@ -73,6 +73,15 @@ export interface ChangeHistory {
   reviewedBy?: string;
 }
 export interface ReportScope { semesterId: number; semesterSubjectId?: number; classTermId?: number }
+export interface ReportStudent {
+  studentCode: string;
+  name: string;
+  score: number;
+  passed: boolean;
+  missing: boolean;
+  missingColumns: string[];
+}
+export interface ReportDetails { threshold: number; students: ReportStudent[] }
 export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number; missing: number }
 export interface Publication { id: number; publishedAt: string; previousPublicationId: number | null; changes: ChangeHistory[] }
 export interface Report extends ReportScope { ready: boolean; asOf: string; rows: ReportRow[]; publications: Publication[] }
@@ -90,6 +99,8 @@ export const getRequests = () => read<GradeChangeRequest[]>(`${root}/requests`);
 export const reviewRequest = (id: number, body: { approve: boolean; reviewNote?: string }) => create(`${root}/requests/${id}/review`, body);
 export const getHistory = (scope: GradeScope) => read<ChangeHistory[]>(`${root}/gradebook/history`, scope);
 export const getReport = (scope: ReportScope) => read<Report>(`${root}/reports`, scope);
+export const getReportDetails = (scope: ReportScope & { classTermId: number }) =>
+  read<ReportDetails>(`${root}/reports/details`, scope);
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
 export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);
 export const getPersonalGrades = () => read<{ student: Student; grades: PersonalGrade[] }>(`${root}/me/grades`);

@@ -31,6 +31,9 @@ import static com.example.smsbe.workflow.AcademicWorkflow.conflict;
 public class AcademicReports {
     public record Scope(int semesterId, Integer semesterSubjectId, Integer classTermId) { }
     public record ResultRow(int classTermId, String className, int total, int passed, BigDecimal rate, int missing) { }
+    public record StudentDetail(String studentCode, String name, BigDecimal score, boolean passed,
+                                boolean missing, List<String> missingColumns) { }
+    public record ReportDetails(BigDecimal threshold, List<StudentDetail> students) { }
     public record Summary(int semesterId, Integer semesterSubjectId, Integer classTermId, boolean ready,
                           LocalDateTime asOf, List<ResultRow> rows, List<Map<String,Object>> publications) { }
     public record Archive(int id, int semesterId, Integer semesterSubjectId, Integer classTermId,
@@ -43,9 +46,16 @@ public class AcademicReports {
     public record StudentSearch(List<StudentResult> content, long totalItems) { }
     record Pupil(int id, String name, String sourceCode) { }
     record StudentRoom(int term, int roomId, String roomName, int semesterId) { }
-    record Subject(int id, BigDecimal weight) { }
+    record Subject(int id, BigDecimal weight, String name) {
+        Subject(int id, BigDecimal weight) { this(id,weight,null); }
+    }
     record Room(int id, String name) { }
-    record Mark(int studentId, int subjectId, BigDecimal weight, BigDecimal score, boolean locked) { }
+    record Mark(int studentId, int subjectId, BigDecimal weight, BigDecimal score, boolean locked, String label) {
+        Mark(int studentId,int subjectId,BigDecimal weight,BigDecimal score,boolean locked) {
+            this(studentId,subjectId,weight,score,locked,null);
+        }
+    }
+    record ClassMarks(Map<Integer,String> names, Map<Integer,Map<Integer,List<Mark>>> marks) { }
     record StudentScore(BigDecimal score, boolean missing, boolean finalized) { }
     record ClassReport(ResultRow row, boolean finalized) { }
     record Weighted(BigDecimal value, BigDecimal weight) { }
@@ -149,6 +159,46 @@ public class AcademicReports {
                         deserialize(rs.getString(8)),changes(id)),id);
     }
 
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public ReportDetails details(int semesterId, Integer subjectId, int classTermId) {
+        can("REPORT_VIEW");
+        Semester semester=workflow.semester(semesterId,false);
+        if (db.queryForList("SELECT id FROM class_term WHERE semester_id=? AND id=?",Integer.class,semesterId,classTermId).isEmpty())
+            throw bad("Lớp không thuộc học kỳ được chọn.");
+        List<Subject> subjects=subjects(semesterId,subjectId);
+        if (subjectId!=null && subjects.isEmpty()) throw bad("Môn học không được áp dụng trong học kỳ này.");
+        boolean bySubject=subjectId!=null;
+        BigDecimal threshold=bySubject?semester.passSubject():semester.passTerm();
+        ClassMarks room=classMarks(db,classTermId,asOf(semester,now()));
+        boolean ended=AcademicWorkflow.entryClosed(semester);
+        List<StudentDetail> students=new ArrayList<>();
+        room.names().forEach((id,name)->{
+            var marks=room.marks().getOrDefault(id,Map.of());
+            StudentScore result=studentScore(subjects,marks,semester.scale(),bySubject,ended);
+            students.add(detail(id,name,result,threshold,subjects,marks));
+        });
+        return new ReportDetails(threshold,students);
+    }
+
+    private static boolean passes(StudentScore result, BigDecimal threshold, List<Subject> subjects) {
+        return !subjects.isEmpty() && result.score().compareTo(threshold)>=0;
+    }
+
+    static StudentDetail detail(int id, String name, StudentScore result, BigDecimal threshold,
+                                List<Subject> subjects, Map<Integer,List<Mark>> marks) {
+        List<String> gaps=new ArrayList<>();
+        if (subjects.isEmpty()) gaps.add("Chưa có môn tính điểm");
+        for (Subject subject:subjects) {
+            List<Mark> columns=marks.getOrDefault(subject.id(),List.of());
+            if (columns.isEmpty()) gaps.add(subject.name()+" — chưa có cột áp dụng");
+            for (Mark column:columns) {
+                if (column.score()==null) gaps.add(subject.name()+" — "+column.label());
+            }
+        }
+        return new StudentDetail(StudentCode.display(id),name,result.score(),passes(result,threshold,subjects),
+                result.missing(),List.copyOf(gaps));
+    }
+
     private Summary calculate(Scope scope, Semester semester, LocalDateTime now, boolean listVersions) {
         LocalDateTime asOf=asOf(semester,now);
         List<Room> rooms=db.query("SELECT id,name FROM class_term WHERE semester_id=? AND (? IS NULL OR id=?) ORDER BY name",
@@ -174,7 +224,7 @@ public class AcademicReports {
         int missing=0;
         for (StudentScore result:results.values()) {
             if (result.missing()) missing++;
-            if (!subjects.isEmpty() && result.score().compareTo(pass)>=0) passed++;
+            if (passes(result,pass,subjects)) passed++;
         }
         BigDecimal rate=BigDecimal.valueOf(passed*100L).divide(BigDecimal.valueOf(results.size()),2,RoundingMode.HALF_UP);
         return new ClassReport(new ResultRow(room.id(),room.name(),results.size(),passed,rate,missing),
@@ -195,27 +245,37 @@ public class AcademicReports {
 
     private static Map<Integer,StudentScore> scoresByStudent(JdbcTemplate db, int roomId, List<Subject> subjects,
                                                             int scale, LocalDateTime asOf, boolean bySubject, boolean entryClosed) {
-        List<Integer> roster=db.queryForList("""
-                SELECT DISTINCT cd.student_id FROM class_detail cd JOIN student st ON st.id=cd.student_id
+        ClassMarks room=classMarks(db,roomId,asOf);
+        Map<Integer,StudentScore> results=new LinkedHashMap<>();
+        for (int id:room.names().keySet()) {
+            results.put(id,studentScore(subjects,room.marks().getOrDefault(id,Map.of()),scale,bySubject,entryClosed));
+        }
+        return results;
+    }
+
+    private static ClassMarks classMarks(JdbcTemplate db, int roomId, LocalDateTime asOf) {
+        Map<Integer,String> roster=new LinkedHashMap<>();
+        db.query("""
+                SELECT DISTINCT cd.student_id,st.name FROM class_detail cd JOIN student st ON st.id=cd.student_id
                 WHERE cd.class_term_id=? AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?) AND st.deleted_at IS NULL
-                """,Integer.class,roomId,asOf,asOf);
-        if (roster.isEmpty()) return Map.of();
+                ORDER BY cd.student_id
+                """,rs->{ roster.put(rs.getInt(1),rs.getString(2)); },roomId,asOf,asOf);
+        if (roster.isEmpty()) return new ClassMarks(roster,Map.of());
 
         List<Mark> scores=db.query("""
-                SELECT cd.student_id,ss.semester_subject_id,ss.applied_weight,e.score,ss.locked_at IS NOT NULL
+                SELECT cd.student_id,ss.semester_subject_id,ss.applied_weight,e.score,ss.locked_at IS NOT NULL,
+                    ss.applied_type_name,ss.column_no
                 FROM class_detail cd JOIN score_sheet ss ON ss.class_term_id=cd.class_term_id
                 LEFT JOIN score_entry e ON e.score_sheet_id=ss.id AND e.student_id=cd.student_id
                 WHERE cd.class_term_id=? AND cd.valid_from<=? AND (cd.valid_to IS NULL OR cd.valid_to>?)
                     AND ss.assessed_on<=? AND cd.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
                     AND (cd.valid_to IS NULL OR cd.valid_to>ss.assessed_on)
-                """,(rs,i)->new Mark(rs.getInt(1),rs.getInt(2),rs.getBigDecimal(3),rs.getBigDecimal(4),rs.getBoolean(5)),
+                    ORDER BY ss.score_type_id,ss.column_no
+                """,(rs,i)->new Mark(rs.getInt(1),rs.getInt(2),rs.getBigDecimal(3),rs.getBigDecimal(4),rs.getBoolean(5),
+                    rs.getString(6)+" "+rs.getInt(7)),
                 roomId,asOf,asOf,asOf.toLocalDate());
         var byStudent=scores.stream().collect(Collectors.groupingBy(Mark::studentId,Collectors.groupingBy(Mark::subjectId)));
-        Map<Integer,StudentScore> results=new LinkedHashMap<>();
-        for(int id:roster) {
-            results.put(id,studentScore(subjects,byStudent.getOrDefault(id,Map.of()),scale,bySubject,entryClosed));
-        }
-        return results;
+        return new ClassMarks(roster,byStudent);
     }
 
     static StudentScore studentScore(List<Subject> subjects, Map<Integer,List<Mark>> marks,
@@ -235,8 +295,8 @@ public class AcademicReports {
 
 
     private List<Subject> subjects(int semesterId, Integer subjectId) {
-        return db.query("SELECT id,weight FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND subject_id<>'GDTC' AND (? IS NULL OR id=?)",
-                (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2)),semesterId,subjectId,subjectId);
+        return db.query("SELECT id,weight,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND subject_id<>'GDTC' AND (? IS NULL OR id=?) ORDER BY subject_name",
+                (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2),rs.getString(3)),semesterId,subjectId,subjectId);
     }
 
     static LocalDateTime asOf(Semester semester, LocalDateTime now) {

@@ -28,4 +28,30 @@ class AcademicReportsTest {
         assertEquals(new AcademicReports.StudentScore(new BigDecimal("6.0"),true,true),
                 AcademicReports.studentScore(subjects.subList(0,1),columns,1,true,true));
     }
+
+    @Test
+    void missingAndPassingOverlapAtThresholdButAnEnteredZeroIsNotMissing() {
+        var subjects = List.of(new AcademicReports.Subject(1, BigDecimal.ONE, "Toán"));
+        var marks = Map.of(1, List.of(score("1","10",true),
+                new AcademicReports.Mark(1,1,BigDecimal.ONE,null,true,"Thường xuyên 2")));
+        var result = AcademicReports.studentScore(subjects,marks,1,true,true);
+        assertEquals(new AcademicReports.StudentDetail("HS000001","An",new BigDecimal("5.0"),true,true,
+                        List.of("Toán — Thường xuyên 2")),
+                AcademicReports.detail(1,"An",result,new BigDecimal("5"),subjects,marks));
+        var zero = Map.of(1, List.of(score("1","0",true)));
+        var scored = AcademicReports.studentScore(subjects,zero,1,true,true);
+        assertEquals(new AcademicReports.StudentDetail("HS000001","An",new BigDecimal("0.0"),false,false,List.of()),
+                AcademicReports.detail(1,"An",scored,new BigDecimal("5"),subjects,zero));
+    }
+
+    @Test
+    void termDetailIdentifiesTheSubjectWithoutApplicableColumns() {
+        var subjects = List.of(new AcademicReports.Subject(1,BigDecimal.ONE,"Toán"),
+                new AcademicReports.Subject(2,BigDecimal.ONE,"Văn"));
+        var marks = Map.of(1,List.of(score("1","8",true)));
+        var result = AcademicReports.studentScore(subjects,marks,1,false,true);
+        assertEquals(new AcademicReports.StudentDetail("HS000001","An",new BigDecimal("4.0"),false,true,
+                        List.of("Văn — chưa có cột áp dụng")),
+                AcademicReports.detail(1,"An",result,new BigDecimal("5"),subjects,marks));
+    }
 }
