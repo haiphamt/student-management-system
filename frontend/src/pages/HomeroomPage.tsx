@@ -54,24 +54,49 @@ type Mode = keyof typeof modes;
 
 export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
   const { actor } = useSession();
-  const [selected, select] = useState<number>();
+  const [selection, select] = useState<{ yearId?: number; term?: number; classId?: number }>({});
   const [revision, refresh] = useState(0);
   const catalog = useRemote(catalogLoad, "Không tải được danh mục lớp", revision);
   const teacher = actor?.role === "TEACHER";
   const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
-  const room = rooms.find((item) => item.id === selected);
+  const today = dayjs().format("YYYY-MM-DD");
+  const current = rooms.find((item) => item.startDate <= today && today <= item.endDate);
+  const years = new Map(rooms.map((item) => [item.yearId, item.year]));
+  const yearId = selection.yearId ?? current?.yearId ?? rooms[0]?.yearId;
+  const yearRooms = rooms.filter((item) => item.yearId === yearId);
+  const terms = [...new Set(yearRooms.map((item) => item.term))].sort((a, b) => a - b);
+  const term = selection.term ?? (current?.yearId === yearId ? current?.term : undefined)
+    ?? (terms.length === 1 ? terms[0] : undefined);
+  const classes = yearRooms.filter((item) => item.term === term);
+  const room = classes.find((item) => item.id === selection.classId);
   return <PageCard title={annual ? "Đánh giá và xét cuối năm" : "Công tác chủ nhiệm"}>
     {catalog.error && <Alert type="error" title={catalog.error} />}
     <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
-      <Col xs={24} md={15} lg={12}>
-        <label htmlFor="homeroom-class">{annual ? "Năm học và lớp học kỳ II" : "Năm học, học kỳ và lớp"}</label>
-        <Select id="homeroom-class" style={{ width: "100%" }} placeholder="Chọn lớp" loading={catalog.loading} value={selected}
-          showSearch optionFilterProp="label" onChange={select}
-          options={rooms.map((item) => ({ value: item.id, label: `${item.year} · Học kỳ ${item.term} · ${item.name}` }))} />
+      <Col xs={24} sm={8}>
+        <label htmlFor="homeroom-year">Năm học</label>
+        <Select<number> id="homeroom-year" style={{ width: "100%" }} placeholder="Chọn năm học"
+          loading={catalog.loading} disabled={!years.size} value={yearId}
+          onChange={(yearId) => select({ yearId })}
+          options={[...years].map(([value, label]) => ({ value, label }))} />
+      </Col>
+      <Col xs={24} sm={8}>
+        <label htmlFor="homeroom-semester">Học kỳ</label>
+        <Select<number> id="homeroom-semester" style={{ width: "100%" }} placeholder="Chọn học kỳ"
+          disabled={annual || !terms.length} value={term}
+          onChange={(term) => select({ yearId, term })}
+          options={terms.map((value) => ({ value, label: `Học kỳ ${value}` }))} />
+      </Col>
+      <Col xs={24} sm={8}>
+        <label htmlFor="homeroom-class">Lớp</label>
+        <Select<number> id="homeroom-class" style={{ width: "100%" }} placeholder="Chọn lớp"
+          disabled={!classes.length} value={room?.id} showSearch optionFilterProp="label"
+          onChange={(classId) => select({ yearId, term, classId })}
+          options={classes.map((item) => ({ value: item.id, label: item.name }))} />
       </Col>
     </Row>
-    {!room && !catalog.loading && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={rooms.length ? "Chọn lớp để xem danh sách học sinh" : "Chưa có lớp trong phạm vi phụ trách"} />}
+    {!room && !catalog.loading && !catalog.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={!rooms.length ? "Chưa có lớp trong phạm vi phụ trách"
+        : term == null ? "Chọn học kỳ và lớp để xem danh sách học sinh" : "Chọn lớp để xem danh sách học sinh"} />}
     {room && (annual ? <Tabs key={room.id} destroyOnHidden items={[
       { key: "learning", label: "Theo kết quả học tập", children: <AnnualLearning roomId={room.id} /> },
       { key: "decision", label: "Xét lên lớp và xác nhận",
