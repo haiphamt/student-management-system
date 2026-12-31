@@ -1,6 +1,7 @@
 import { Alert, Button, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tabs, message } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useState } from "react";
+import AssessmentPlanDialog from "./AssessmentPlanDialog";
 import RulePreview from "./RulePreview";
 import { getSubjects } from "../../api/config";
 import { addSemesterSubject, getSemesterSubjects, removeSemesterSubject, saveSemester, type SemesterSubject } from "../../api/schoolYears";
@@ -27,6 +28,7 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
   const catalog = useRemote(writable && can(actor, "CONFIG_VIEW") ? getSubjects : null, "Không tải được danh mục môn");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [subjectOpen, setSubjectOpen] = useState(false);
+  const [plannedSubject, setPlannedSubject] = useState<SemesterSubject>();
   const [busy, setBusy] = useState(false);
   const [settings] = Form.useForm<Settings>();
   const [subject] = Form.useForm<SubjectInput>();
@@ -100,9 +102,12 @@ function SemesterPanel({ semester, writable, refresh }: { semester: Semester; wr
     <Table<SemesterSubject> rowKey="id" size="small" bordered loading={records.loading} dataSource={records.value} pagination={false} scroll={{ x: "max-content" }} columns={[
       { title: "Mã môn", dataIndex: "subjectId" },
       { title: "Môn học", dataIndex: "name" },
-      { title: "Hệ số môn", dataIndex: "weight" },
-      ...(writable ? [{ title: "Hành động", key: "actions", render: (_: unknown, row: SemesterSubject) => <Popconfirm title="Bỏ môn khỏi học kỳ?" onConfirm={() => remove(row.id)}><Button type="link" danger>Bỏ áp dụng</Button></Popconfirm> }] : []),
+      { title: "Hình thức đánh giá", render: (_, row) => row.qualitative ? "Nhận xét" : "Điểm số" },
+      { title: "Hệ số môn", render: (_, row) => row.qualitative ? "—" : row.weight },
+      ...(writable ? [{ title: "Hành động", key: "actions", render: (_: unknown, row: SemesterSubject) => <Space>{!row.qualitative && <Button type="link" onClick={() => setPlannedSubject(row)}>Kế hoạch cột điểm</Button>}<Popconfirm title="Bỏ môn khỏi học kỳ?" onConfirm={() => remove(row.id)}><Button type="link" danger>Bỏ áp dụng</Button></Popconfirm></Space> }] : []),
     ]} />
+    {plannedSubject && <AssessmentPlanDialog subject={plannedSubject} onClose={() => setPlannedSubject(undefined)}
+      onSaved={() => { setPlannedSubject(undefined); notice.success("Đã lưu kế hoạch cột điểm"); }} />}
     <Modal className="sms-form-dialog" title={`Sửa học kỳ ${semester.term}`} forceRender open={settingsOpen} okText="Lưu" cancelText="Hủy" confirmLoading={busy} onOk={() => settings.submit()} onCancel={() => setSettingsOpen(false)}>
       <Form form={settings} layout="vertical" size="large" onFinish={save}>
         <Row gutter={12}>

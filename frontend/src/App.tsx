@@ -12,6 +12,7 @@ import StudentDirectoryPage from "./pages/students/StudentDirectoryPage";
 import SchoolYearPage from "./pages/SchoolYearPage";
 import ClassListPage from "./pages/ClassListPage";
 import ClassesPage from "./pages/ClassesPage";
+import WorkProgressPage from "./pages/WorkProgressPage";
 import GradeBookPage from "./pages/GradeBookPage";
 import GradeRequestsPage from "./pages/GradeRequestsPage";
 import ReportPage from "./pages/ReportPage";
@@ -30,6 +31,7 @@ import PassScorePage from "./pages/config/PassScorePage";
 import ScoreTypesPage from "./pages/config/ScoreTypesPage";
 
 const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
+  "/work-progress": <WorkProgressPage />,
   "/students": <StudentDirectoryPage />,
   "/students/add": <AddStudentPage />,
   "/students/import": <ImportDataPage studentsOnly />,

@@ -98,7 +98,7 @@ export async function updateClassInYear(
   return data.data;
 }
 
-export type SemesterSubject = { id: number; semesterId: number; subjectId: string; name: string; weight: number };
+export type SemesterSubject = { id: number; semesterId: number; subjectId: string; name: string; weight: number; qualitative: boolean };
 
 export const getSemesters = (yearId: number) => read<Semester[]>(`/v1/school-year/${yearId}/semesters`);
 export const getSemesterClasses = (id: number) => read<ClassInfo[]>(`/v1/school-year/semesters/${id}/classes`);

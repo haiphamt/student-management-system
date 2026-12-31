@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class SchoolResultsTest {
     @Test void manualReleaseRequiresEveryNumericSubjectForThePupil() {
         var subjects = List.of(new SchoolResults.SubjectOption("TOAN","Toán"),
-                new SchoolResults.SubjectOption("VAN","Văn"),new SchoolResults.SubjectOption("GDTC","Giáo dục thể chất"));
+                new SchoolResults.SubjectOption("VAN","Văn"),new SchoolResults.SubjectOption("AMNHAC","Âm nhạc",true));
         var term = new SchoolResults.Term(new SchoolResults.Period(1,1,1,"OPEN"),Map.of(),subjects,
                 Map.of(1,Map.of("TOAN",BigDecimal.TEN,"VAN",BigDecimal.ONE),2,Map.of("TOAN",BigDecimal.TEN)));
         assertEquals(true, SchoolResults.allNumericResultsReady(term,1));

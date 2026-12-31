@@ -6,6 +6,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Select,
   Space,
   Table,
   Typography,
@@ -51,8 +52,8 @@ export default function SubjectRulesPage() {
     if (!v) return;
     try {
       const list = modal.editing
-        ? await updateSubject(modal.editing.id, { subject: v.subject, efficient: v.efficient })
-        : await addSubject({ id: v.id, subject: v.subject, efficient: v.efficient });
+        ? await updateSubject(modal.editing.id, { subject: v.subject, efficient: v.efficient, qualitative: v.qualitative })
+        : await addSubject({ id: v.id, subject: v.subject, efficient: v.efficient, qualitative: v.qualitative });
       setSubjects(list);
       setModal({ open: false });
       form.resetFields();
@@ -71,6 +72,7 @@ export default function SubjectRulesPage() {
     { title: "Mã môn", dataIndex: "id", key: "id" },
     { title: "Môn", dataIndex: "subject", key: "subject" },
     { title: "Hệ số môn mặc định", dataIndex: "efficient", key: "efficient", align: "center" },
+    { title: "Hình thức đánh giá", render: (_, row) => row.qualitative ? "Nhận xét" : "Điểm số" },
   ];
   const stoppedColumns = [...columns];
   if (writable) {
@@ -98,7 +100,7 @@ export default function SubjectRulesPage() {
             icon={<EditOutlined />}
             aria-label={`Sửa môn ${r.subject}`}
             onClick={() => {
-              form.setFieldsValue({ id: r.id, subject: r.subject, efficient: r.efficient });
+              form.setFieldsValue({ id: r.id, subject: r.subject, efficient: r.efficient, qualitative: r.qualitative });
               setModal({ open: true, editing: r });
             }}
           />
@@ -133,7 +135,7 @@ export default function SubjectRulesPage() {
       <Card style={{ maxWidth: 900, margin: "0 auto" }}>
         <Typography.Paragraph type="secondary">
           Hệ số môn dùng khi tính điểm trung bình học kỳ. Các môn cùng hệ số 1 có trọng số bằng nhau.
-          Có thể áp dụng hệ số riêng trong từng học kỳ.
+          Có thể áp dụng hệ số riêng trong từng học kỳ. Hình thức đánh giá được lưu khi đưa môn vào học kỳ.
         </Typography.Paragraph>
         <Table rowKey="id" size="small" pagination={false} scroll={{ x: "max-content" }} columns={columns} dataSource={subjects} />
         {writable && (
@@ -166,12 +168,15 @@ export default function SubjectRulesPage() {
         okText="Lưu"
         cancelText="Hủy"
       >
-        <Form form={form} layout="vertical" size="large">
+        <Form form={form} layout="vertical" size="large" initialValues={{ qualitative: false }}>
           <Form.Item label="Mã môn" name="id" rules={[{ required: true, message: "Nhập mã môn" }]}>
             <Input placeholder="Nhập mã môn" disabled={!!modal.editing} />
           </Form.Item>
           <Form.Item label="Môn học" name="subject" rules={[{ required: true, message: "Nhập tên môn học" }]}>
             <Input placeholder="Nhập tên môn học" />
+          </Form.Item>
+          <Form.Item label="Hình thức đánh giá" name="qualitative" rules={[{ required: true }]}>
+            <Select options={[{ value: false, label: "Điểm số" }, { value: true, label: "Nhận xét" }]} />
           </Form.Item>
           <Form.Item label="Hệ số môn mặc định" name="efficient" rules={[
             { required: true, message: "Nhập hệ số" },

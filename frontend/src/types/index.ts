@@ -94,6 +94,7 @@ export interface Subject {
   id: string;
   subject: string;
   efficient: number;
+  qualitative: boolean;
 }
 
 export interface ScoreType {

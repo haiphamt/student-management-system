@@ -54,6 +54,7 @@ type NavigationItem = { icon: ReactNode; label: string; path: AppPath };
 type NavigationGroup = { icon: ReactNode; label: string; id: string; items: NavigationItem[] };
 
 const navigation: (NavigationItem | NavigationGroup)[] = [
+  { icon: <BarChartOutlined aria-hidden="true" />, label: "Công việc cần xử lý", path: "/work-progress" },
   {
     id: "students", icon: <UserOutlined aria-hidden="true" />, label: "Học sinh",
     items: [

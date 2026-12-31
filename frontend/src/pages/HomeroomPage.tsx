@@ -2,7 +2,7 @@ import { Alert, Button, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumb
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useCallback, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { create, problem, read, update } from "../api/requests";
 import { getHomeroomCatalog, type Classroom, type HomeroomCatalog, type HomeroomCatalogState } from "../api/homeroom";
 import { can } from "../auth/access";
@@ -52,7 +52,11 @@ type Mode = keyof typeof modes;
 
 export default function HomeroomPage({ annual = false, subjectsOnly = false }: { annual?: boolean; subjectsOnly?: boolean }) {
   const { actor } = useSession();
-  const [selection, select] = useState<{ yearId?: number; term?: number; classId?: number }>({});
+  const [query] = useSearchParams();
+  const [selection, select] = useState<{ yearId?: number; term?: number; classId?: number }>(() => ({
+    yearId: Number(query.get("yearId")) || undefined,
+    term: Number(query.get("term")) || undefined,
+  }));
   const [revision, refresh] = useState(0);
   const teacher = actor?.role === "TEACHER";
   const teacherCatalog = useOutletContext<HomeroomCatalogState>();

@@ -27,8 +27,6 @@ class YearAssessmentTest {
         assertEquals(PASS, YearAssessmentController.learning(scores("8 8 8 8 8 8 3.4"), List.of("PASS")));
         assertEquals(FAIL, YearAssessmentController.learning(scores("8 8 8 8 8 8 3.4 3.4"), List.of("PASS")));
         assertEquals(FAIR, YearAssessmentController.learning(scores("8 8 8 8 8 8"), List.of("FAIL")));
-        assertTrue(YearAssessmentController.commentSubject("Hoạt động trải nghiệm, hướng nghiệp"));
-        assertFalse(YearAssessmentController.commentSubject("Toán"));
     }
 
     @Test

@@ -53,7 +53,10 @@ public class AcademicReports {
         Subject(int id, BigDecimal weight) { this(id,weight,null); }
     }
     record Room(int id, String name) { }
-    record Mark(int studentId, int subjectId, BigDecimal weight, BigDecimal score, boolean locked, String label) {
+    record Mark(int studentId, int subjectId, BigDecimal weight, BigDecimal score, boolean locked, String label, boolean uncreated) {
+        Mark(int studentId,int subjectId,BigDecimal weight,BigDecimal score,boolean locked,String label) {
+            this(studentId,subjectId,weight,score,locked,label,false);
+        }
         Mark(int studentId,int subjectId,BigDecimal weight,BigDecimal score,boolean locked) {
             this(studentId,subjectId,weight,score,locked,null);
         }
@@ -68,7 +71,7 @@ public class AcademicReports {
     public record SubjectRows(int subjectId,String name,List<ResultRow> rows) {}
     public record Overview(LocalDateTime asOf,List<SubjectRows> subjects) {}
     record StudentScore(BigDecimal score, boolean missing, boolean finalized) { }
-    record ClassReport(ResultRow row, boolean finalized) { }
+    record ClassReport(ResultRow row, boolean finalized, boolean missingRequiredColumns) { }
     record Weighted(BigDecimal value, BigDecimal weight) { }
     record Prior(int id, LocalDateTime publishedAt) { }
 
@@ -149,7 +152,7 @@ public class AcademicReports {
         var groups=subjects.stream().map(s -> new SubjectRows(s.id(),s.name(),new ArrayList<>())).toList();
         boolean ended=AcademicWorkflow.entryClosed(semester);
         for (Room room:rooms) {
-            var roster=classMarks(db,room.id(),at);
+            var roster=classMarks(db,semester.id(),room.id(),at);
             for (int i=0;i<subjects.size();i++) {
                 groups.get(i).rows().add(summarize(room,List.of(subjects.get(i)),semester,roster,true,ended).row());
             }
@@ -164,7 +167,7 @@ public class AcademicReports {
         if ("PLANNED".equals(semester.status())) throw conflict("Chỉ phát hành báo cáo của học kỳ đã mở.");
         LocalDateTime time=now();
         Summary draft=calculate(scope,semester,time,false);
-        if (!draft.ready()) throw conflict("Cần có sĩ số, môn áp dụng và kết thúc nhập điểm trước khi phát hành.");
+        if (!draft.ready()) throw conflict("Cần có sĩ số, môn áp dụng, đủ cột theo kế hoạch và kết thúc nhập điểm trước khi phát hành.");
         Prior previous=db.query("SELECT id,published_at FROM report_publication WHERE "+SAME_SCOPE+" ORDER BY id DESC LIMIT 1",
                 (rs,i)->new Prior(rs.getInt(1),rs.getObject(2,LocalDateTime.class)),scope.semesterId(),scope.semesterSubjectId(),scope.classTermId())
                 .stream().findFirst().orElse(null);
@@ -206,7 +209,7 @@ public class AcademicReports {
         boolean ended=AcademicWorkflow.entryClosed(semester);
         List<StudentDetail> students=new ArrayList<>();
         for (Room selected:rooms) {
-            ClassMarks room=classMarks(db,selected.id(),at);
+            ClassMarks room=classMarks(db,semester.id(),selected.id(),at);
             room.names().forEach((id,name)->{
                 var marks=room.marks().getOrDefault(id,Map.of());
                 var applicable=room.applicable(id,subjects);
@@ -243,7 +246,7 @@ public class AcademicReports {
         for (Subject subject:subjects) counts.add(new ImpactCounter(subject.name(),List.of(subject),true));
         int total=0;
         for (Room room:rooms) {
-            var roster=classMarks(db,room.id(),at);
+            var roster=classMarks(db,semester.id(),room.id(),at);
             total+=roster.names().size();
             for (Integer id:roster.names().keySet()) {
                 var marks=roster.marks().getOrDefault(id,Map.of());
@@ -325,9 +328,10 @@ public class AcademicReports {
         if (scope.semesterSubjectId()!=null && subjects.isEmpty()) throw bad("Môn học không được áp dụng trong học kỳ này.");
         boolean bySubject=scope.semesterSubjectId()!=null;
         boolean entryClosed=AcademicWorkflow.entryClosed(semester);
-        List<ClassReport> reports=rooms.stream().map(room->summarize(room,subjects,semester,classMarks(db,room.id(),asOf),bySubject,entryClosed)).toList();
+        List<ClassReport> reports=rooms.stream().map(room->summarize(room,subjects,semester,classMarks(db,semester.id(),room.id(),asOf),bySubject,entryClosed)).toList();
         List<ResultRow> rows=reports.stream().map(ClassReport::row).toList();
         boolean ready=!"PLANNED".equals(semester.status()) && !subjects.isEmpty() && rows.stream().anyMatch(row->row.total()>row.exempt())
+                && reports.stream().noneMatch(ClassReport::missingRequiredColumns)
                 && (entryClosed || (semester.gradeEntryDeadline()==null && reports.stream().allMatch(ClassReport::finalized)));
         return new Summary(scope.semesterId(),scope.semesterSubjectId(),scope.classTermId(),ready,asOf,rows,
                 listVersions?publications(scope):List.of());
@@ -347,7 +351,9 @@ public class AcademicReports {
         int eligible=results.size()-exempt;
         BigDecimal rate=eligible==0?null:BigDecimal.valueOf(passed*100L).divide(BigDecimal.valueOf(eligible),2,RoundingMode.HALF_UP);
         return new ClassReport(new ResultRow(room.id(),room.name(),results.size(),passed,rate,missing,exempt),
-                results.values().stream().allMatch(StudentScore::finalized));
+                results.values().stream().allMatch(StudentScore::finalized),
+                roster.names().keySet().stream().anyMatch(id -> roster.applicable(id, subjects).stream().anyMatch(subject ->
+                        roster.marks().getOrDefault(id, Map.of()).getOrDefault(subject.id(), List.of()).stream().anyMatch(Mark::uncreated))));
     }
 
     static Map<Integer,BigDecimal> subjectScores(JdbcTemplate db, int classId, int subjectId, Semester semester) {
@@ -357,7 +363,7 @@ public class AcademicReports {
     private static Map<Integer,BigDecimal> finalizedScores(JdbcTemplate db, int roomId, List<Subject> subjects,
                                                            Semester semester, LocalDateTime asOf) {
         Map<Integer,BigDecimal> finalized=new LinkedHashMap<>();
-        scoresByStudent(classMarks(db,roomId,asOf),subjects,semester.scale(),subjects.size()==1,AcademicWorkflow.entryClosed(semester)).forEach((id,result)->
+        scoresByStudent(classMarks(db,semester.id(),roomId,asOf),subjects,semester.scale(),subjects.size()==1,AcademicWorkflow.entryClosed(semester)).forEach((id,result)->
                 finalized.put(id,result.finalized() && !result.missing() ? result.score() : null));
         return finalized;
     }
@@ -378,7 +384,7 @@ public class AcademicReports {
         return studentScore(applicable,marks,scale,bySubject,ended);
     }
 
-    static ClassMarks classMarks(JdbcTemplate db, int roomId, LocalDateTime asOf) {
+    static ClassMarks classMarks(JdbcTemplate db, int semesterId, int roomId, LocalDateTime asOf) {
         Map<Integer,String> roster=new LinkedHashMap<>();
         Map<Integer,Set<Integer>> exemptions=new LinkedHashMap<>();
         db.query("""
@@ -410,6 +416,13 @@ public class AcademicReports {
                     rs.getString(6)+" "+rs.getInt(7)),
                 roomId,asOf,asOf,asOf.toLocalDate());
         var byStudent=scores.stream().collect(Collectors.groupingBy(Mark::studentId,Collectors.groupingBy(Mark::subjectId)));
+        for (var slot : AssessmentPlan.missing(db, semesterId, roomId, asOf.toLocalDate())) {
+            for (int pupil : roster.keySet()) {
+                byStudent.computeIfAbsent(pupil, key -> new LinkedHashMap<>())
+                        .computeIfAbsent(slot.subjectId(), key -> new ArrayList<>())
+                        .add(new Mark(pupil, slot.subjectId(), slot.weight(), null, false, slot.label(), true));
+            }
+        }
         return new ClassMarks(roster,byStudent,exemptions);
     }
 
@@ -421,7 +434,7 @@ public class AcademicReports {
         for (Subject subject:subjects) {
             List<Mark> columns=marks.getOrDefault(subject.id(),List.of());
             missing |= columns.isEmpty() || columns.stream().anyMatch(mark->mark.score()==null);
-            finalized &= !columns.isEmpty() && (entryEnded || columns.stream().allMatch(Mark::locked));
+            finalized &= !columns.isEmpty() && columns.stream().allMatch(mark -> !mark.uncreated() && (entryEnded || mark.locked()));
             averages.add(new Weighted(subjectAverage(columns),subject.weight()));
         }
         BigDecimal value=averages.isEmpty()?BigDecimal.ZERO:bySubject?averages.get(0).value():weighted(averages);
@@ -430,7 +443,7 @@ public class AcademicReports {
 
 
     private List<Subject> subjects(int semesterId, Integer subjectId) {
-        return db.query("SELECT id,weight,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND subject_id<>'GDTC' AND (? IS NULL OR id=?) ORDER BY subject_name",
+        return db.query("SELECT id,weight,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND qualitative=FALSE AND (? IS NULL OR id=?) ORDER BY subject_name",
                 (rs,i)->new Subject(rs.getInt(1),rs.getBigDecimal(2),rs.getString(3)),semesterId,subjectId,subjectId);
     }
 

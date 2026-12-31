@@ -56,7 +56,7 @@ public class SchoolImport {
     private record Classroom(Ref id, int gradeId) {}
     private record SubjectKey(TermKey term, String code) {}
     private record Subject(Ref id, String name, BigDecimal weight) {}
-    private record CatalogSubject(String id, String name, boolean active) {}
+    private record CatalogSubject(String id, String name, boolean active, boolean qualitative) {}
     private record Student(Ref id, String sourceCode, String name, String gender, LocalDate birth, String address,
                            String email, String state, LocalDate admitted, boolean deleted) {}
     private record MemberKey(TermKey term, Ref student) {}
@@ -169,9 +169,9 @@ public class SchoolImport {
                 subjects.put(new SubjectKey(termById.get(rs.getInt(2)), codeKey(rs.getString(3))),
                         new Subject(ref, rs.getString(4), rs.getBigDecimal(5)));
             });
-            db.query("SELECT id,name,is_active FROM subject", rs -> {
+            db.query("SELECT id,name,is_active,qualitative FROM subject", rs -> {
                 String id = rs.getString(1);
-                catalog.put(codeKey(id), new CatalogSubject(id, rs.getString(2), rs.getBoolean(3)));
+                catalog.put(codeKey(id), new CatalogSubject(id, rs.getString(2), rs.getBoolean(3), rs.getBoolean(4)));
             });
             Map<Integer, Ref> studentById = loadStudents();
             db.query("SELECT class_term_id,student_id,valid_to FROM class_detail ORDER BY valid_to ASC,id DESC", rs -> {
@@ -357,8 +357,8 @@ public class SchoolImport {
                     && textKey(entry.getValue().name()).equals(textKey(name))),
                     "Tên môn đã được sử dụng trong cùng học kỳ.");
             editable(term);
-            Ref id = insert("INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight) VALUES(?,?,?,?)",
-                    () -> args(term.id().id, item.id(), name, weight));
+            Ref id = insert("INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight,qualitative) VALUES(?,?,?,?,?)",
+                    () -> args(term.id().id, item.id(), name, weight, item.qualitative()));
             subjects.put(key, new Subject(id, name, weight));
             increment(SUBJECTS);
         }

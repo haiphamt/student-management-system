@@ -18,7 +18,7 @@ import static com.example.smsbe.core.Api.*;
 @RequestMapping("/v1/config")
 public class CatalogController {
     record Grade(int id,int grade) {}
-    record Subject(String id,String subject,BigDecimal efficient) {}
+    record Subject(String id,String subject,BigDecimal efficient,Boolean qualitative) {}
     record ScoreType(int id,String type,BigDecimal weight,boolean referenced) {}
     record ScoreTypeInput(String type,BigDecimal weight) {}
 
@@ -115,7 +115,7 @@ public class CatalogController {
         String name=required(body.subject(),255,"Tên môn");
         if (id.contains("/") || id.contains("\\") || id.equals(".") || id.equals("..")) throw bad("Mã môn không hợp lệ.");
         checkSubject(id,name,true);
-        db.update("INSERT INTO subject(id,name,weight) VALUES(?,?,?)",id,name,weight(body.efficient()));
+        db.update("INSERT INTO subject(id,name,weight,qualitative) VALUES(?,?,?,?)",id,name,weight(body.efficient()),Boolean.TRUE.equals(body.qualitative()));
         return data(listSubjects(true));
     }
 
@@ -125,7 +125,7 @@ public class CatalogController {
         access.require("CONFIG_WRITE");
         String name=required(body.subject(),255,"Tên môn");
         checkSubject(id,name,false);
-        db.update("UPDATE subject SET name=?,weight=? WHERE id=? AND is_active=TRUE",name,weight(body.efficient()),id);
+        db.update("UPDATE subject SET name=?,weight=?,qualitative=COALESCE(?,qualitative) WHERE id=? AND is_active=TRUE",name,weight(body.efficient()),body.qualitative(),id);
         return data(listSubjects(true));
     }
 
@@ -153,8 +153,8 @@ public class CatalogController {
     }
 
     private List<Subject> listSubjects(boolean active) {
-        return db.query("SELECT id,name,weight FROM subject WHERE is_active=? ORDER BY name",
-                (r,n)->new Subject(r.getString(1),r.getString(2),r.getBigDecimal(3)),active);
+        return db.query("SELECT id,name,weight,qualitative FROM subject WHERE is_active=? ORDER BY name",
+                (r,n)->new Subject(r.getString(1),r.getString(2),r.getBigDecimal(3),r.getBoolean(4)),active);
     }
 
     @GetMapping("/scoreType") ResponseWrapper<List<ScoreType>> scoreTypes() {

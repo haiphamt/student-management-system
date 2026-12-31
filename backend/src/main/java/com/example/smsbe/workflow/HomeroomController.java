@@ -78,12 +78,12 @@ public class HomeroomController {
                 """, (rs, n) -> new Teacher(rs.getInt(1), rs.getString(2))) : List.<Teacher>of();
         var qualitativeClasses = new HashSet<Integer>();
         if (teacher) db.query("""
-                SELECT DISTINCT a.class_term_id,s.subject_name FROM teaching_assignment a
+                SELECT DISTINCT a.class_term_id FROM teaching_assignment a
                 JOIN semester_subject s ON s.id=a.semester_subject_id
                 JOIN class_term c ON c.id=a.class_term_id AND c.semester_id=s.semester_id
-                WHERE a.teacher_user_id=? AND a.is_active=TRUE AND s.is_active=TRUE
+                WHERE a.teacher_user_id=? AND a.is_active=TRUE AND s.is_active=TRUE AND s.qualitative=TRUE
                 """, rs -> {
-            if (YearAssessmentController.commentSubject(rs.getString(2))) qualitativeClasses.add(rs.getInt(1));
+            qualitativeClasses.add(rs.getInt(1));
         }, actor.id());
         return ok(new Catalog(rooms, teachers, qualitativeClasses));
     }
@@ -111,13 +111,12 @@ public class HomeroomController {
         return ok(db.query("""
                 SELECT ss.id,ss.subject_name,EXISTS (SELECT 1 FROM teaching_assignment a WHERE a.class_term_id=?
                     AND a.semester_subject_id=ss.id AND a.teacher_user_id=? AND a.is_active=TRUE) assigned
-                FROM semester_subject ss WHERE ss.semester_id=? AND ss.is_active=TRUE
+                FROM semester_subject ss WHERE ss.semester_id=? AND ss.is_active=TRUE AND ss.qualitative=TRUE
                 ORDER BY ss.subject_name
                 """, (rs, n) -> new Subject(rs.getInt(1), rs.getString(2), rs.getBoolean(3)),
                 classId, actor.id(), room.semesterId()).stream()
                 .filter(subject -> seeClass || subject.writable())
-                .map(subject -> new Subject(subject.id(), subject.name(), subject.writable() && gradeWrite))
-                .filter(subject -> YearAssessmentController.commentSubject(subject.name())).toList());
+                .map(subject -> new Subject(subject.id(), subject.name(), subject.writable() && gradeWrite)).toList());
     }
 
     @GetMapping("/{classId}/attendance")
@@ -137,14 +136,14 @@ public class HomeroomController {
         }
         var semester = workflow.semester(room.semesterId(), false);
         var subjects = db.query("""
-                SELECT id,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE
+                SELECT id,subject_name,qualitative FROM semester_subject WHERE semester_id=? AND is_active=TRUE
                 ORDER BY subject_name,id
                 """, (rs, n) -> new GradeSubject(rs.getInt(1), rs.getString(2),
-                YearAssessmentController.commentSubject(rs.getString(2))), room.semesterId());
+                rs.getBoolean(3)), room.semesterId());
         if ("PLANNED".equals(semester.status())) return ok(new ClassGrades(subjects, List.of()));
 
         var at = AcademicReports.asOf(semester, LocalDateTime.now(SCHOOL_ZONE));
-        var roster = AcademicReports.classMarks(db, classId, at);
+        var roster = AcademicReports.classMarks(db, room.semesterId(), classId, at);
         var outcomes = new HashMap<Integer, Map<Integer, String>>();
         db.query("""
                 SELECT DISTINCT a.student_id,a.semester_subject_id,a.outcome
@@ -172,7 +171,7 @@ public class HomeroomController {
                         marks, semester.scale(), true, entryClosed);
                 return new SubjectGrade(subject.id(), result.missing() ? null : result.score(), null,
                         columns.stream().map(mark -> new GradeMark(mark.label(), mark.score(),
-                                mark.locked() || entryClosed)).toList());
+                                !mark.uncreated() && (mark.locked() || entryClosed))).toList());
             }).toList();
             return new GradePupil(id, StudentCode.display(id), pupil.getValue(), grades);
         }).toList();
@@ -254,9 +253,9 @@ public class HomeroomController {
             access.requireTeaching(actor, room.id(), subjectId);
         }
         if (write && !(Access.TEACHER.equals(actor.role()) && actor.permissions().contains("GRADE_WRITE"))) throw Access.forbidden();
-        var name = db.queryForList("SELECT subject_name FROM semester_subject WHERE id=? AND semester_id=? AND is_active=TRUE", String.class,
-                subjectId, room.semesterId()).stream().findFirst();
-        if (name.isEmpty() || !YearAssessmentController.commentSubject(name.get())) throw bad("Chọn môn được đánh giá bằng nhận xét trong học kỳ của lớp.");
+        boolean qualitative = db.queryForList("SELECT qualitative FROM semester_subject WHERE id=? AND semester_id=? AND is_active=TRUE", Boolean.class,
+                subjectId, room.semesterId()).stream().findFirst().orElse(false);
+        if (!qualitative) throw bad("Chọn môn được đánh giá bằng nhận xét trong học kỳ của lớp.");
         return actor;
     }
 

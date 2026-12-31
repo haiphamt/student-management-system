@@ -36,7 +36,7 @@ public class SchoolController {
     record SemesterInput(LocalDate startDate,LocalDate endDate,String status,Integer minAge,Integer maxAge,
                          Integer maxClassSize,BigDecimal subjectPassScore,BigDecimal termPassScore,Integer scoreScale,
                          String subjectFormula,LocalDateTime gradeEntryDeadline,Boolean clearGradeEntryDeadline) {}
-    record SemesterSubject(int id,int semesterId,String subjectId,String name,BigDecimal weight) {}
+    record SemesterSubject(int id,int semesterId,String subjectId,String name,BigDecimal weight,boolean qualitative) {}
     record SubjectInput(String subjectId,BigDecimal weight) {}
 
     private static final RowMapper<Year> YEAR=(r,n)->new Year(r.getInt("id"),r.getString("year"),r.getBoolean("is_current"));
@@ -45,7 +45,7 @@ public class SchoolController {
             r.getInt("max_age"),r.getInt("max_class_size"),r.getBigDecimal("subject_pass_score"),r.getBigDecimal("term_pass_score"),
             r.getInt("score_scale"),"WEIGHTED_PER_SCORE",r.getObject("grade_entry_deadline",LocalDateTime.class));
     private static final RowMapper<SemesterSubject> SUBJECT=(r,n)->new SemesterSubject(r.getInt("id"),r.getInt("semester_id"),
-            r.getString("subject_id"),r.getString("subject_name"),r.getBigDecimal("weight"));
+            r.getString("subject_id"),r.getString("subject_name"),r.getBigDecimal("weight"),r.getBoolean("qualitative"));
     private static final String CLASS_LIST="""
             SELECT c.id,c.name,g.id AS grade_id,g.grade,
               (SELECT COUNT(*) FROM class_detail d WHERE d.class_term_id=c.id AND d.valid_to IS NULL) AS total
@@ -272,12 +272,12 @@ public class SchoolController {
         access.requireStaff("SCHOOL_WRITE");
         requireEditable(findSemester(db,semesterId,true));
         String code=required(body.subjectId(),255,"Mã môn");
-        var catalogSubject=one(db,"SELECT name,weight FROM subject WHERE id=? AND is_active=TRUE",
-                (r,n)->new SemesterSubject(0,semesterId,code,r.getString("name"),r.getBigDecimal("weight")),"môn học đang sử dụng",code);
+        var catalogSubject=one(db,"SELECT name,weight,qualitative FROM subject WHERE id=? AND is_active=TRUE",
+                (r,n)->new SemesterSubject(0,semesterId,code,r.getString("name"),r.getBigDecimal("weight"),r.getBoolean("qualitative")),"môn học đang sử dụng",code);
         if (!integers(db,"SELECT id FROM semester_subject WHERE semester_id=? AND (subject_id=? OR subject_name=?) FOR UPDATE",
                 semesterId,code,catalogSubject.name()).isEmpty()) throw conflict("Mã hoặc tên môn đã có trong học kỳ này.");
-        int id=insert(db,"INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight) VALUES(?,?,?,?)",
-                semesterId,code,catalogSubject.name(),body.weight()==null?catalogSubject.weight():weight(body.weight()));
+        int id=insert(db,"INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight,qualitative) VALUES(?,?,?,?,?)",
+                semesterId,code,catalogSubject.name(),body.weight()==null?catalogSubject.weight():weight(body.weight()),catalogSubject.qualitative());
         return data(one(db,"SELECT * FROM semester_subject WHERE id=?",SUBJECT,"môn học theo học kỳ",id));
     }
 
@@ -350,8 +350,8 @@ public class SchoolController {
                 """,id,term,start,end,status,cfg("minAge","15"),cfg("maxAge","20"),cfg("maxTotal","40"),
                 cfg("minScorePass","5"),cfg("termPassScore","5"),cfg("scoreScale","1"),"WEIGHTED_PER_SCORE");
         db.update("""
-                INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight)
-                SELECT id0.id,s.id,s.name,s.weight FROM subject s CROSS JOIN
+                INSERT INTO semester_subject(semester_id,subject_id,subject_name,weight,qualitative)
+                SELECT id0.id,s.id,s.name,s.weight,s.qualitative FROM subject s CROSS JOIN
                   (SELECT id FROM semester WHERE school_year_id=? AND term=?) id0 WHERE s.is_active=TRUE
                 """,id,term);
     }

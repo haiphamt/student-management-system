@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,8 +86,8 @@ public class AcademicWorkflow {
                 ? db.queryForList("SELECT c.id,c.semester_id semesterId,c.name,g.grade FROM class_term c JOIN grade g ON c.grade_id=g.id WHERE EXISTS(" + teaching + "ta.class_term_id=c.id) ORDER BY name", actor.id())
                 : db.queryForList("SELECT c.id,c.semester_id semesterId,c.name,g.grade FROM class_term c JOIN grade g ON c.grade_id=g.id ORDER BY c.name");
         var subjects = teacher
-                ? db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject s WHERE is_active=TRUE AND subject_id<>'GDTC' AND EXISTS(" + teaching + "ta.semester_subject_id=s.id) ORDER BY name", actor.id())
-                : db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject WHERE is_active=TRUE AND subject_id<>'GDTC' ORDER BY name");
+                ? db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject s WHERE is_active=TRUE AND qualitative=FALSE AND EXISTS(" + teaching + "ta.semester_subject_id=s.id) ORDER BY name", actor.id())
+                : db.queryForList("SELECT id,semester_id semesterId,subject_name name FROM semester_subject WHERE is_active=TRUE AND qualitative=FALSE ORDER BY name");
         var assignments = teacher ? db.queryForList("""
                 SELECT class_term_id classTermId,semester_subject_id semesterSubjectId
                 FROM teaching_assignment WHERE teacher_user_id=? AND is_active=TRUE
@@ -146,7 +147,9 @@ public class AcademicWorkflow {
         boolean reached = cutoff != null && !now.isBefore(cutoff);
         boolean closed = "CLOSED".equals(semester.status()) || reached;
         long remaining = cutoff == null ? 0 : Duration.between(now, cutoff).toMillis();
-        return record("students", students, "columns", columns, "gradeEntryDeadline", semester.gradeEntryDeadline(),
+        var missingRequired = AssessmentPlan.missing(db, semesterId, classId, semester.ends()).stream()
+                .filter(slot -> slot.subjectId() == subjectId).toList();
+        return record("students", students, "columns", columns, "missingRequired", missingRequired, "gradeEntryDeadline", semester.gradeEntryDeadline(),
                 "deadlineReached", reached, "entryClosed", closed,
                 "entryOpen", "OPEN".equals(semester.status()) && !closed,
                 "gradeDeadlineRemainingMs", Math.max(remaining, 0));
@@ -325,6 +328,7 @@ public class AcademicWorkflow {
                 """,classId,subjectId);
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> ownGrades() {
         Actor actor=access.require("SELF_VIEW");
         if (!Access.STUDENT.equals(actor.role()) || actor.studentId()==null) throw Access.forbidden();
@@ -335,13 +339,24 @@ public class AcademicWorkflow {
                 .stream().findFirst().orElseThrow(Access::forbidden);
         var now = LocalDateTime.now(SCHOOL_TIME);
         var classes = db.queryForList("""
-                SELECT sy.year,s.term+1 term,ct.name className
+                SELECT sy.year,s.term+1 term,ct.id classTermId,s.id semesterId,ct.name className,
+                       g.grade,teacher.display_name homeroomTeacher
                 FROM class_detail d JOIN class_term ct ON ct.id=d.class_term_id
                 JOIN semester s ON s.id=ct.semester_id JOIN school_year sy ON sy.id=s.school_year_id
+                JOIN grade g ON g.id=ct.grade_id LEFT JOIN app_user teacher ON teacher.id=ct.homeroom_teacher_id
                 WHERE d.student_id=? AND s.status<>'PLANNED' AND
                 """ + SchoolResults.ACTIVE_AT_TERM_END_OR_NOW + """
                 ORDER BY sy.is_current DESC,sy.year DESC,s.term DESC,d.valid_from DESC
                 """, actor.studentId(), now, now);
+        for (var placement : classes) {
+            int classId = ((Number) placement.get("classTermId")).intValue();
+            int semesterId = ((Number) placement.get("semesterId")).intValue();
+            var period = semester(semesterId, false);
+            var at = AcademicReports.asOf(period, now);
+            var roster = AcademicReports.classMarks(db, semesterId, classId, at);
+            placement.put("size",roster.names().size());
+            placement.put("subjects", ownClassSubjects(actor.studentId(), classId, semesterId, period, roster));
+        }
         return Map.of("student",student,"classes",classes,"grades",db.queryForList("""
                 SELECT sy.year,s.term+1 term,ms.subject_name subjectName,ss.applied_type_name scoreType,
                     ss.column_no columnNo,e.score FROM score_entry e JOIN score_sheet ss ON ss.id=e.score_sheet_id
@@ -353,6 +368,46 @@ public class AcademicWorkflow {
                 """,actor.studentId()));
     }
 
+    private List<Map<String,Object>> ownClassSubjects(int pupil, int classId, int semesterId, Semester period,
+                                                      AcademicReports.ClassMarks roster) {
+        var subjects = db.queryForList("""
+                SELECT id,subject_name name,qualitative FROM semester_subject
+                WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id
+                """, semesterId);
+        var teachers = new LinkedHashMap<Integer,List<String>>();
+        db.query("""
+                SELECT a.semester_subject_id,teacher.display_name FROM teaching_assignment a
+                JOIN app_user teacher ON teacher.id=a.teacher_user_id
+                WHERE a.class_term_id=? AND a.is_active=TRUE ORDER BY teacher.display_name,teacher.id
+                """, rs -> {
+            teachers.computeIfAbsent(rs.getInt(1), key -> new ArrayList<>()).add(rs.getString(2));
+        }, classId);
+        boolean closed = entryClosed(period);
+        var outcomes = new HashMap<Integer,String>();
+        if (closed) db.query("""
+                SELECT a.semester_subject_id,a.outcome FROM student_subject_assessment a
+                JOIN semester_subject ss ON ss.id=a.semester_subject_id WHERE ss.semester_id=? AND a.student_id=?
+                """, rs -> { outcomes.put(rs.getInt(1), rs.getString(2)); }, semesterId, pupil);
+        var marks = roster.marks().getOrDefault(pupil, Map.of());
+        for (var subject : subjects) {
+            int id = ((Number) subject.get("id")).intValue();
+            subject.put("teachers", teachers.getOrDefault(id, List.of()));
+            String outcome = outcomes.get(id);
+            subject.put("outcome", outcome);
+            boolean qualitative = Boolean.TRUE.equals(subject.get("qualitative"));
+            var columns = marks.getOrDefault(id, List.of());
+            boolean scored = !columns.isEmpty() && columns.stream().allMatch(mark ->
+                    mark.score() != null && !mark.uncreated() && (closed || mark.locked()));
+            if (scored && !qualitative && outcome == null) {
+                var score = AcademicReports.studentScore(List.of(new AcademicReports.Subject(id, BigDecimal.ONE)),
+                        marks, period.scale(), true, closed).score();
+                subject.put("average", score);
+                subject.put("outcome", score.compareTo(period.passSubject()) >= 0 ? "PASS" : "FAIL");
+            }
+        }
+        return subjects;
+    }
+
     int scope(int classId, int subjectId) {
         return one("""
                 SELECT ct.semester_id FROM class_term ct JOIN semester_subject ms ON ms.semester_id=ct.semester_id
@@ -361,9 +416,9 @@ public class AcademicWorkflow {
     }
 
     void requireNumericSubject(int subjectId) {
-        String code = db.queryForList("SELECT subject_id FROM semester_subject WHERE id=? AND is_active=TRUE", String.class,
+        boolean qualitative = db.queryForList("SELECT qualitative FROM semester_subject WHERE id=? AND is_active=TRUE", Boolean.class,
                 subjectId).stream().findFirst().orElseThrow(() -> bad("Môn học đã lưu trữ trong học kỳ này."));
-        if ("GDTC".equals(code)) {
+        if (qualitative) {
             throw bad("Môn này được đánh giá bằng nhận xét. Hãy nhập kết quả Đạt hoặc Chưa đạt.");
         }
     }

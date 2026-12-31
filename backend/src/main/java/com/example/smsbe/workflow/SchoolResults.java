@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.example.smsbe.workflow.AcademicWorkflow.bad;
 
@@ -30,7 +31,9 @@ public class SchoolResults {
     public record Period(int id, int schoolYearId, int term, String status) { }
     public record Periods(List<Year> years, List<Period> semesters) { }
     public record Classroom(int gradeId, int grade, String className) { }
-    public record SubjectOption(String subjectId, String subjectName) { }
+    public record SubjectOption(String subjectId, String subjectName, boolean qualitative) {
+        SubjectOption(String subjectId, String subjectName) { this(subjectId, subjectName, false); }
+    }
     public record YearRow(int gradeId, int grade, String className, int total, int complete, int missing,
                           BigDecimal completionRate, BigDecimal average) { }
     public record YearPupil(int studentId, String studentCode, String name, int grade, String className,
@@ -153,7 +156,7 @@ public class SchoolResults {
                 """, (rs, i) -> new Classroom(rs.getInt(1), rs.getInt(2), rs.getString(3)), yearId);
         var terms = loadTerms(yearId, null, null);
         var subjects = subjectsOf(terms);
-        var scoredSubjects = subjects.stream().filter(subject -> !YearAssessmentController.commentSubject(subject.subjectName())).toList();
+        var scoredSubjects = subjects.stream().filter(subject -> !subject.qualitative()).toList();
         if (subjectId != null && scoredSubjects.stream().noneMatch(s -> s.subjectId().equals(subjectId))) {
             throw bad("Môn học không được áp dụng trong năm học đã chọn.");
         }
@@ -286,7 +289,7 @@ public class SchoolResults {
     }
 
     static boolean allNumericResultsReady(Term term, int studentId) {
-        var numeric = term.subjects().stream().filter(s -> !YearAssessmentController.commentSubject(s.subjectName())).toList();
+        var numeric = term.subjects().stream().filter(s -> !s.qualitative()).toList();
         var scores = term.scores().getOrDefault(studentId, Map.of());
         return !numeric.isEmpty() && numeric.stream().allMatch(s -> scores.containsKey(s.subjectId()));
     }
@@ -362,8 +365,8 @@ public class SchoolResults {
             roster.put(rs.getInt(1), new Placement(rs.getInt(2), new Classroom(rs.getInt(3), rs.getInt(4), rs.getString(5)), rs.getString(6)));
         }, semesterId, studentId, studentId, at, at);
         var subjectById = new LinkedHashMap<Integer, SubjectOption>();
-        db.query("SELECT id,subject_id,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id", rs -> {
-            subjectById.put(rs.getInt(1), new SubjectOption(rs.getString(2), rs.getString(3)));
+        db.query("SELECT id,subject_id,subject_name,qualitative FROM semester_subject WHERE semester_id=? AND is_active=TRUE ORDER BY subject_name,id", rs -> {
+            subjectById.put(rs.getInt(1), new SubjectOption(rs.getString(2), rs.getString(3), rs.getBoolean(4)));
         }, semesterId);
         var marks = new LinkedHashMap<GradeKey, List<Mark>>();
         if (!roster.isEmpty()) db.query("""
@@ -381,7 +384,7 @@ public class SchoolResults {
             int roomId = rs.getInt(3);
             int subjectId = rs.getInt(4);
             var placing = roster.get(pupilId);
-            if (placing != null && placing.roomId() == roomId && subjectById.containsKey(subjectId)) {
+            if (placing != null && placing.roomId() == roomId && subjectById.containsKey(subjectId) && !subjectById.get(subjectId).qualitative()) {
                 marks.computeIfAbsent(new GradeKey(pupilId, roomId, subjectId), ignored -> new ArrayList<>())
                         .add(new Mark(pupilId, subjectId, rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7)));
             }
@@ -389,8 +392,12 @@ public class SchoolResults {
 
         var scores = new LinkedHashMap<Integer, Map<String, BigDecimal>>();
         boolean entryClosed = AcademicWorkflow.entryClosed(semester);
+        var missingSlots = AssessmentPlan.missing(db, semesterId, null, at.toLocalDate()).stream()
+                .collect(java.util.stream.Collectors.groupingBy(AssessmentPlan.MissingSlot::classId,
+                        java.util.stream.Collectors.mapping(AssessmentPlan.MissingSlot::subjectId, java.util.stream.Collectors.toSet())));
         marks.forEach((key, columns) -> {
             int subjectId = key.semesterSubjectId();
+            if (missingSlots.getOrDefault(key.roomId(), Set.of()).contains(subjectId)) return;
             var score = AcademicReports.studentScore(List.of(new Subject(subjectId, BigDecimal.ONE)),
                     Map.of(subjectId, columns), semester.scale(), true, entryClosed);
             if (!score.missing() && score.finalized()) {

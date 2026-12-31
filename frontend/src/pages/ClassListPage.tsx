@@ -1,6 +1,6 @@
 import { Alert, Button, Col, Empty, Form, Modal, Popconfirm, Select, Space, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import dayjs from "dayjs";
 import { useSearchParams } from "react-router-dom";
 import { addStudentToClass, cloneClassTerm, confirmRosterImport, getClassTerm, previewRosterCopy, previewRosterImport, removeClassDetail, type CopyRoster, type RosterPreview } from "../api/classes";
@@ -15,6 +15,7 @@ import { useRemote } from "../components/useRemote";
 import { useSchoolClasses } from "../components/useSchoolClasses";
 import { displayStudentCode, GENDER_LABEL, type ClassDetail } from "../types";
 import MultiRosterImportDialog from "./MultiRosterImportDialog";
+import UnassignedStudentsDialog from "./UnassignedStudentsDialog";
 
 type CopyTarget = { yearId: number; classId: number; term: number };
 type PreviewDialog = { kind: "excel"; result: RosterPreview; classId: number; term: number } | { kind: "copy"; result: RosterPreview; body: CopyRoster };
@@ -39,6 +40,7 @@ export default function ClassListPage() {
   const [keyword, setKeyword] = useState("");
   const [busy, setBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [unassignedOpen, setUnassignedOpen] = useState(() => query.get("unassigned") === "true");
   const [multiImportOpen, setMultiImportOpen] = useState(false);
   const [file, setFile] = useState<File>();
   const [copyOpen, setCopyOpen] = useState(false);
@@ -52,12 +54,12 @@ export default function ClassListPage() {
   const targetSemester = targetSemesters.value?.find((item) => item.term === targetTerm)?.id;
   const loadTarget = useCallback(() => getSemesterClasses(targetSemester!), [targetSemester]);
   const loadRoster = useCallback(() => getClassTerm(classId!, term!), [classId, term]);
-  const loadStudents = useCallback(() => getStudents({ page: 0, size: 30, keyword }), [keyword]);
+  const loadStudents = useCallback(() => getStudents({ page: 0, size: 30, keyword, semesterId, unassigned: true, status: "ACTIVE" }), [keyword, semesterId]);
   const target = useRemote(targetSemester != null ? loadTarget : null, "Không tải được lớp đích");
   const ready = classId != null && term != null;
   const roster = useRemote(ready ? loadRoster : null, "Không tải được danh sách lớp", revision);
-  const students = useRemote(ready && write && studentView ? loadStudents : null, "Không tải được học sinh");
-  const registered = useMemo(() => new Set((roster.value?.classDetail ?? []).map((r) => r.student.id)), [roster.value]);
+  const editable = catalog.semester != null && catalog.semester.status !== "CLOSED";
+  const students = useRemote(semesterId != null && write && studentView ? loadStudents : null, "Không tải được học sinh chưa xếp lớp", revision);
   const yearOptions = catalog.years.value?.map((r) => ({ value: r.id, label: r.year }));
   const classOptions = catalog.classes.value?.map((r) => ({ value: r.id, label: r.name }));
   const targets = target.value?.map((r) => ({ value: r.id, label: r.name }));
@@ -136,7 +138,11 @@ export default function ClassListPage() {
         title={"Lớp đã đủ " + roster.value?.aclass.total + "/" + catalog.semester?.maxClassSize + " học sinh. Hãy chọn lớp khác hoặc điều chỉnh sĩ số học kỳ."} />}
       {rosterError && <Alert type="error" showIcon title={rosterError} style={{ marginBottom: 12 }} />}
       {(ready || (write && semesterId != null)) && <Space wrap style={{ marginBottom: 12 }}>
-        {ready && write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" status={full ? "error" : undefined} disabled={busy || full} loading={students.loading} style={{ width: 230 }} placeholder="Tìm và thêm học sinh" onSearch={setKeyword} options={(students.value?.content ?? []).filter((s) => !registered.has(s.id)).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
+        {ready && write && studentView && <Select<number> showSearch filterOption={false} value={undefined} aria-label="Thêm học sinh vào lớp" status={full ? "error" : undefined} disabled={busy || full || !editable} loading={students.loading} style={{ width: 230 }} placeholder="Tìm học sinh chưa xếp lớp" onSearch={setKeyword} options={(students.value?.content ?? []).map((s) => ({ value: s.id, label: `${displayStudentCode(s)} · ${s.name}` }))} onChange={(id) => { if (classId != null && term != null) void perform(() => addStudentToClass(classId, term, id), () => reload("Đã thêm học sinh"), "Không thêm được học sinh"); }} />}
+        {write && studentView && semesterId != null && <Button onClick={() => {
+          setUnassignedOpen(true);
+          if (query.has("unassigned")) setQuery((previous) => { const next = new URLSearchParams(previous); next.delete("unassigned"); return next; }, { replace: true });
+        }}>Học sinh chưa xếp lớp</Button>}
         {ready && write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
         {write && semesterId != null && <Button type={ready ? "default" : "primary"}
           disabled={busy || catalog.semester?.status === "CLOSED" || !catalog.classes.value?.length}
@@ -149,6 +155,18 @@ export default function ClassListPage() {
       {roster.value && <p><strong>{catalog.year?.year} · {roster.value.aclass.name} · Học kỳ {term}</strong> · Sĩ số: {roster.value.aclass.total}</p>}
       <Table rowKey="id" size="small" columns={columns} dataSource={roster.value?.classDetail ?? []} loading={roster.loading} scroll={{ x: "max-content" }} pagination={false} />
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn năm học, học kỳ và lớp để xem danh sách" />}
+    {unassignedOpen && write && studentView && semesterId != null && term != null && catalog.semester && <UnassignedStudentsDialog
+      key={semesterId} semesterId={semesterId} term={term} period={catalog.year?.year ?? ""} editable={editable}
+      maxClassSize={catalog.semester.maxClassSize} initialClassId={classId}
+      onClose={() => {
+        setUnassignedOpen(false);
+        if (query.has("unassigned")) setQuery((previous) => { const next = new URLSearchParams(previous); next.delete("unassigned"); return next; }, { replace: true });
+      }}
+      onAssigned={(target, count) => {
+        setUnassignedOpen(false);
+        setQuery({ yearId: String(year), semesterId: String(semesterId), classTermId: String(target) });
+        reload(`Đã xếp lớp cho ${count} học sinh`);
+      }} />}
     {multiImportOpen && semesterId != null && <MultiRosterImportDialog semesterId={semesterId}
       period={`${catalog.year?.year} · Học kỳ ${term}`} onClose={() => setMultiImportOpen(false)}
       onComplete={(count) => { setMultiImportOpen(false); reload(`Đã xếp lớp cho ${count} học sinh`); }} />}

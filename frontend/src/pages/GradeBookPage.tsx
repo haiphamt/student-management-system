@@ -1,4 +1,5 @@
 import { Alert, Button, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, message } from "antd";
+import { useSearchParams } from "react-router-dom";
 import { isAxiosError } from "axios";
 import { useCallback, useEffect, useState } from "react";
 import dayjs, { type Dayjs } from "dayjs";
@@ -45,6 +46,7 @@ const scoreInputId = (columnId: number, studentId: number) => `grade-score-${col
 
 export default function GradeBookPage() {
   const { actor } = useSession();
+  const [query] = useSearchParams();
   const catalog = useRemote(getWorkflow, "Không tải được danh mục bảng điểm");
   const [manualSelection, setManualSelection] = useState<GradeSelection>();
   const [revision, setRevision] = useState(0);
@@ -62,6 +64,11 @@ export default function GradeBookPage() {
   const [notifications, holder] = message.useMessage();
   const teacher = actor?.role === "TEACHER";
   const assignments = catalog.value?.assignments ?? [];
+  const linkedClass = catalog.value?.classes.find(row => row.id === Number(query.get("classTermId")));
+  const linkedSubject = catalog.value?.subjects.find(row => row.id === Number(query.get("semesterSubjectId")));
+  const linkedScope = linkedClass && linkedSubject && linkedClass.semesterId === linkedSubject.semesterId
+    && (!teacher || assignments.some(item => item.classTermId === linkedClass.id && item.semesterSubjectId === linkedSubject.id))
+    ? { semester: linkedClass.semesterId, classTerm: linkedClass.id, subject: linkedSubject.id } : undefined;
   const singleAssignment = teacher && assignments.length === 1 ? assignments[0] : undefined;
   const assignedClass = catalog.value?.classes.find((row) => row.id === singleAssignment?.classTermId);
   const assignedSubject = catalog.value?.subjects.find((row) => row.id === singleAssignment?.semesterSubjectId);
@@ -69,7 +76,7 @@ export default function GradeBookPage() {
     && catalog.value?.semesters.some((row) => row.id === assignedClass.semesterId)
     ? { semester: assignedClass.semesterId, classTerm: assignedClass.id, subject: assignedSubject.id }
     : {};
-  const { semester, classTerm, subject } = manualSelection ?? defaultSelection;
+  const { semester, classTerm, subject } = manualSelection ?? linkedScope ?? defaultSelection;
   const load = useCallback(() => getGradebook({ classTermId: classTerm!, semesterSubjectId: subject! }), [classTerm, subject]);
   const loadChanges = useCallback(() => getHistory({ classTermId: classTerm!, semesterSubjectId: subject! }), [classTerm, subject]);
   const hasSelection = classTerm != null && subject != null;
@@ -201,6 +208,9 @@ export default function GradeBookPage() {
   return <PageCard title="Bảng điểm môn học">
     {holder}
     {filters}
+    {!!book.value?.missingRequired?.length && <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+      title="Cột bắt buộc chưa được tạo"
+      description={book.value.missingRequired.map(slot => slot.name + " " + slot.number).join(", ")} />}
     {loadError && <div style={{ marginBottom: 12 }}>
       <StatusNotice banner kind="error" title={loadError} />
     </div>}

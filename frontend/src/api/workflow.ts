@@ -38,6 +38,7 @@ export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceC
 export interface Gradebook {
   students: GradebookStudent[];
   columns: GradeColumn[];
+  missingRequired?: { subjectId: number; scoreTypeId: number; number: number; name: string; weight: number }[];
   gradeEntryDeadline: string | null;
   deadlineReached: boolean;
   entryClosed: boolean;
@@ -109,6 +110,14 @@ export const getReportDetails = (scope: ReportScope & { grade?: number }) =>
   read<ReportDetails>(`${root}/reports/details`, scope);
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
 export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);
-export const getPersonalGrades = () => read<{ student: Student; classes: { year: string; term: number; className: string }[]; grades: PersonalGrade[] }>(`${root}/me/grades`);
+export interface PersonalSubject {
+  id: number; name: string; qualitative: boolean; teachers: string[];
+  average?: number; outcome?: "PASS" | "FAIL" | "EXEMPT";
+}
+export interface PersonalClass {
+  year: string; term: number; className: string; grade: number; size: number; homeroomTeacher: string | null;
+  subjects: PersonalSubject[];
+}
+export const getPersonalGrades = () => read<{ student: Student; classes: PersonalClass[]; grades: PersonalGrade[] }>(`${root}/me/grades`);
 
 export const semesterLabel = (semester: SemesterOption) => `${semester.year} · Học kỳ ${semester.term}`;

@@ -82,7 +82,7 @@ export async function addSubject(payload: Subject): Promise<Subject[]> {
 }
 export async function updateSubject(
   id: string,
-  payload: { subject: string; efficient: number }
+  payload: Omit<Subject, "id">
 ): Promise<Subject[]> {
   const { data } = await client.put<ResponseWrapper<Subject[]>>(
     `/v1/config/subject/${encodeURIComponent(id)}`,

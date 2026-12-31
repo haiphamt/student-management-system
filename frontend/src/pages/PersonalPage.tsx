@@ -1,11 +1,13 @@
-import { Alert, Descriptions, Empty, Grid, Select, Space, Spin, Table, type TableColumnsType } from "antd";
+import { Alert, Descriptions, Empty, Grid, Select, Space, Spin, Table, Tag, type TableColumnsType } from "antd";
 import { Link } from "react-router-dom";
 import dayjs from "dayjs";
 import { useState } from "react";
-import { getPersonalGrades, type PersonalGrade } from "../api/workflow";
+import { getPersonalGrades, type PersonalGrade, type PersonalSubject } from "../api/workflow";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 import { displayStudentCode, GENDER_LABEL, STATUS_LABEL } from "../types";
+
+const outcomeLabels = { PASS: "Đạt", FAIL: "Chưa đạt", EXEMPT: "Miễn" };
 
 const subjectLabels = new Map([
   ["Địa", "Địa lý"], ["Hóa", "Hóa học"], ["Lý", "Vật lý"],
@@ -87,6 +89,8 @@ export default function PersonalPage() {
         { key: "id", label: "Mã học sinh", children: displayStudentCode(student) },
         { key: "name", label: "Họ và tên", children: student.name },
         { key: "class", label: "Lớp", children: placement?.className ?? "Chưa xếp lớp" },
+        { key: "homeroom", label: "Giáo viên chủ nhiệm", children: placement?.homeroomTeacher ?? "—" },
+        { key: "size", label: "Sĩ số lớp", children: placement?.size ?? "—" },
         { key: "semester", label: "Học kỳ", children: placement ? `HK${placement.term} · ${placement.year}` : "—" },
         { key: "dob", label: "Ngày sinh", children: dayjs(student.dob).format("DD/MM/YYYY") },
         { key: "gender", label: "Giới tính", children: GENDER_LABEL[student.gender] },
@@ -96,10 +100,22 @@ export default function PersonalPage() {
       ]} />
       <h3>Điểm đã chốt</h3>
       <Space wrap style={{ marginBottom: 12 }}>
-        <Select aria-label="Năm học" placeholder="Tất cả năm học" allowClear value={year} onChange={setYear} style={{ minWidth: 155 }} options={[...new Set(grades?.map((g) => g.year) ?? [])].map((y) => ({ value: y, label: y }))} />
+        <Select aria-label="Năm học" placeholder="Tất cả năm học" allowClear value={year} onChange={setYear} style={{ minWidth: 155 }} options={[...new Set([...(classes ?? []).map(item => item.year), ...(grades ?? []).map(item => item.year)])].map((y) => ({ value: y, label: y }))} />
         <Select aria-label="Học kỳ" placeholder="Tất cả học kỳ" allowClear value={term} onChange={setTerm} style={{ minWidth: 150 }} options={[1, 2].map((n) => ({ value: n, label: `Học kỳ ${n}` }))} />
         <Link to="/me/results">Xem phiếu kết quả học tập</Link>
       </Space>
+      {!!placement?.subjects?.length && <section style={{ marginBottom: 18 }}>
+        <h4>{placement.className} · HK{placement.term} · {placement.year} · {placement.subjects.filter(subject => subject.outcome).length}/{placement.subjects.length} môn đã có kết quả</h4>
+        <Table<PersonalSubject> rowKey="id" size="small" pagination={false} scroll={{ x: "max-content" }}
+          dataSource={placement.subjects} columns={[
+            { title: "Môn học", render: (_, row) => subjectLabels.get(row.name) ?? row.name },
+            { title: "Giáo viên bộ môn", render: (_, row) => row.teachers.join(", ") || "—" },
+            { title: "Trung bình môn", render: (_, row) => row.average == null ? "—" : row.average.toLocaleString("vi-VN") },
+            { title: "Kết quả đã công bố", render: (_, row) => row.outcome
+              ? <Tag color={row.outcome === "PASS" ? "green" : row.outcome === "FAIL" ? "red" : "default"}>{outcomeLabels[row.outcome]}</Tag>
+              : "Chưa có kết quả" },
+          ]} />
+      </section>}
       {groups.length ? groups.map((group) => <TermTable key={group.label} group={group} />)
         : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có điểm đã công bố" />}
     </>}

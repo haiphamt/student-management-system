@@ -29,6 +29,8 @@ public class TeachingController {
     record Teacher(int id,String displayName,String username) {}
     record Assignment(int id,int teacherUserId,int classTermId,int semesterSubjectId,boolean active,String teacherName,
                       String className,String subjectName,int schoolYearId,int semesterId,int term) {}
+    record Homeroom(int semesterId, int term, String year, String className) {}
+    record TeacherProfile(Teacher teacher, boolean active, List<Homeroom> homerooms, List<Assignment> assignments) {}
     record Input(Integer teacherUserId,Integer classTermId,Integer semesterSubjectId,Boolean active) {}
 
     private final JdbcTemplate db;
@@ -51,6 +53,24 @@ public class TeachingController {
                 SELECT u.id,u.display_name,u.username FROM app_user u JOIN app_role r ON r.id=u.role_id
                 WHERE r.code='TEACHER' AND u.is_active=TRUE ORDER BY u.display_name,u.id
                 """,(r,n)->new Teacher(r.getInt(1),r.getString(2),r.getString(3))));
+    }
+
+    @GetMapping("/teachers/{id}")
+    @Transactional(readOnly=true)
+    ResponseWrapper<TeacherProfile> profile(@PathVariable int id) {
+        access.requireStaff("TEACHING_VIEW");
+        var homerooms = db.query("""
+                SELECT s.id,s.term+1,y.year,c.name FROM class_term c JOIN semester s ON s.id=c.semester_id
+                JOIN school_year y ON y.id=s.school_year_id
+                WHERE c.homeroom_teacher_id=? ORDER BY y.year DESC,s.term,c.name
+                """, (rs,n)->new Homeroom(rs.getInt(1),rs.getInt(2),rs.getString(3),rs.getString(4)),id);
+        var assignments = db.query(QUERY+" WHERE a.teacher_user_id=? ORDER BY se.start_date DESC,c.name,s.subject_name",
+                ASSIGNMENT,id);
+        return data(one(db,"""
+                SELECT u.id,u.display_name,u.username,u.is_active FROM app_user u
+                JOIN app_role r ON r.id=u.role_id WHERE u.id=? AND r.code='TEACHER'
+                """, (rs,n)->new TeacherProfile(new Teacher(rs.getInt(1),rs.getString(2),rs.getString(3)),
+                rs.getBoolean(4),homerooms,assignments),"giáo viên",id));
     }
 
     @PostMapping

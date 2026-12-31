@@ -11,14 +11,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -32,7 +30,6 @@ public class YearAssessmentController {
     enum Level { FAIL, PASS, FAIR, GOOD }
     enum Result { PROMOTED, COMPLETED, NOT_PROMOTED }
     enum Award { GOOD, EXCELLENT }
-    private static final Set<String> COMMENT_SUBJECTS = Set.of("giao duc the chat", "the duc", "nghe thuat", "am nhac", "mi thuat", "my thuat", "noi dung giao duc cua dia phuong", "giao duc dia phuong", "hoat dong trai nghiem huong nghiep");
     record Confirm(boolean attendanceChecked) {}
     record Recheck(Level conduct, Map<String,BigDecimal> scores, Map<String,String> outcomes) {}
     record Retake(String id, String name, boolean numerical) {}
@@ -208,7 +205,7 @@ public class YearAssessmentController {
             if (judgment.award() == Award.EXCELLENT && !"EXCELLENT".equals(before.award())) {
                 var terms = results.loadTerms(room.yearId(), null, studentId);
                 var qualifying = terms.stream().filter(term -> term.period().term()==2).flatMap(term -> term.subjects().stream())
-                        .filter(subject -> !commentSubject(subject.subjectName()))
+                        .filter(subject -> !subject.qualitative())
                         .map(subject -> SchoolResults.yearAverage(terms, studentId, subject.subjectId()))
                         .filter(score -> score != null && score.compareTo(BigDecimal.valueOf(9))>=0).count();
                 if (qualifying<6) throw bad("Danh hiệu Xuất sắc yêu cầu ít nhất 6 môn có điểm cả năm từ 9,0.");
@@ -303,9 +300,9 @@ public class YearAssessmentController {
             individual.put(rs.getInt(1), decode(rs.getString(2), IndividualReview.class));
         }, room.id());
         var subjects = db.query("""
-                SELECT ss.subject_id,MAX(ss.subject_name) FROM semester_subject ss JOIN semester s ON s.id=ss.semester_id
+                SELECT ss.subject_id,MAX(ss.subject_name),MAX(ss.qualitative) FROM semester_subject ss JOIN semester s ON s.id=ss.semester_id
                 WHERE s.school_year_id=? AND ss.is_active=TRUE GROUP BY ss.subject_id ORDER BY MAX(ss.subject_name)
-                """, (rs,n) -> new SchoolResults.SubjectOption(rs.getString(1),rs.getString(2)), room.yearId());
+                """, (rs,n) -> new SchoolResults.SubjectOption(rs.getString(1),rs.getString(2),rs.getBoolean(3)), room.yearId());
         var exemptions = new HashMap<Integer,Set<String>>();
         individual.forEach((id, plan) -> exemptions.put(id, new HashSet<>(plan.subjectIds())));
         if (!saved.isEmpty()) {
@@ -397,7 +394,7 @@ public class YearAssessmentController {
             for (var subject : last.subjects()) {
                 var rating = ratings.get(subject.subjectId());
                 if (waived.contains(subject.subjectId())) continue;
-                if (commentSubject(subject.subjectName()) || rating != null) {
+                if (subject.qualitative()) {
                     if (rating == null) missing.add(subject.subjectName());
                     else comments.put(subject.subjectId(),rating);
                 } else {
@@ -449,12 +446,6 @@ public class YearAssessmentController {
     static String academicAward(Level learning, java.util.Collection<BigDecimal> scores) {
         if (learning != Level.GOOD) return null;
         return countAtLeast(List.copyOf(scores),9) >= 6 ? "EXCELLENT" : "GOOD";
-    }
-
-    static boolean commentSubject(String name) {
-        var plain = Normalizer.normalize(name.toLowerCase(Locale.ROOT),Normalizer.Form.NFD).replaceAll("\\p{M}", "")
-                .replace('đ','d').replaceAll("[^a-z0-9]+", " ").strip();
-        return COMMENT_SUBJECTS.contains(plain);
     }
 
     static Level conduct(Level first, Level second) {

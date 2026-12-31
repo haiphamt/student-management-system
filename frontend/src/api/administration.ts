@@ -25,6 +25,9 @@ export interface TeachingAssignment {
   teacherName: string;
   className: string;
   subjectName: string;
+  schoolYearId: number;
+  semesterId: number;
+  term: number;
 }
 
 export const listAccounts = () => read<Account[]>("/v1/accounts");
@@ -37,5 +40,12 @@ export const deleteRole = (code: string) => remove<void>("/v1/roles/" + encodeUR
 export const updateRole = ({ code, name, permissions }: RoleInput) => update<RoleConfig>(`/v1/roles/${encodeURIComponent(code)}`, { name, permissions });
 export const listAssignments = () => read<TeachingAssignment[]>("/v1/teaching");
 export const listTeachers = () => read<Teacher[]>("/v1/teaching/teachers");
+export interface TeacherProfile {
+  teacher: Teacher;
+  active: boolean;
+  homerooms: { semesterId: number; term: number; year: string; className: string }[];
+  assignments: TeachingAssignment[];
+}
+export const getTeacherProfile = (id: number) => read<TeacherProfile>(`/v1/teaching/teachers/${id}`);
 export const addAssignment = (body: Pick<TeachingAssignment, "teacherUserId" | "classTermId" | "semesterSubjectId">) => create<TeachingAssignment>("/v1/teaching", body);
 export const updateAssignment = (id: number, active: boolean) => update<TeachingAssignment>(`/v1/teaching/${id}`, { active });
