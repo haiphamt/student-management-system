@@ -78,13 +78,14 @@ export interface ReportStudent {
   className: string;
   studentCode: string;
   name: string;
-  score: number;
+  score: number | null;
+  exemptSubjects?: string[];
   passed: boolean;
   missing: boolean;
   missingColumns: string[];
 }
 export interface ReportDetails { threshold: number; students: ReportStudent[] }
-export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number; missing: number }
+export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number | null; missing: number; exempt?: number }
 export interface Publication { id: number; publishedAt: string; previousPublicationId: number | null; changes: ChangeHistory[] }
 export interface Report extends ReportScope { ready: boolean; asOf: string; rows: ReportRow[]; publications: Publication[] }
 export interface PersonalGrade { year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number }
@@ -101,6 +102,9 @@ export const getRequests = () => read<GradeChangeRequest[]>(`${root}/requests`);
 export const reviewRequest = (id: number, body: { approve: boolean; reviewNote?: string }) => create(`${root}/requests/${id}/review`, body);
 export const getHistory = (scope: GradeScope) => read<ChangeHistory[]>(`${root}/gradebook/history`, scope);
 export const getReport = (scope: ReportScope) => read<Report>(`${root}/reports`, scope);
+export interface SubjectReport { subjectId: number; name: string; rows: ReportRow[] }
+export const getSubjectReports = (semesterId: number, classTermId?: number) =>
+  read<{ asOf: string; subjects: SubjectReport[] }>(`${root}/reports/subjects`, { semesterId, classTermId });
 export const getReportDetails = (scope: ReportScope & { grade?: number }) =>
   read<ReportDetails>(`${root}/reports/details`, scope);
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);

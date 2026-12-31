@@ -5,7 +5,8 @@ import ReportExport from "../components/ReportExport";
 import SlipLink from "../components/SlipLink";
 import { useRemote } from "../components/useRemote";
 
-export type ReportFilter = "total" | "passed" | "failed" | "missing";
+export type ReportFilter = "total" | "passed" | "failed" | "missing" | "exempt";
+const outcome = (s: ReportStudent) => s.score == null ? "Miễn" : s.passed ? "Đạt" : "Chưa đạt";
 const scoreFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 
 interface Props {
@@ -30,17 +31,20 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
   const students = value?.students ?? [];
   const passed = students.filter(s => s.passed).length;
   const missing = students.filter(s => s.missing).length;
-  const changed = value && (students.length !== row.total || passed !== row.passed || missing !== row.missing);
+  const exempt = students.filter(s => s.score == null).length;
+  const showWaived = students.some(s => s.exemptSubjects?.length);
+  const changed = value && (exempt !== (row.exempt ?? 0) || students.length !== row.total || passed !== row.passed || missing !== row.missing);
   const keyword = search.trim().toLocaleLowerCase("vi");
   const filtered = students.filter(s => {
     if (group === "passed" && !s.passed) return false;
-    if (group === "failed" && s.passed) return false;
+    if (group === "exempt" && s.score != null) return false;
+    if (group === "failed" && (s.passed || s.score == null)) return false;
     if (group === "missing" && !s.missing) return false;
     return (s.studentCode + " " + s.name).toLocaleLowerCase("vi").includes(keyword);
   });
 
   const scopeLabel = (row.classTermId ? "lớp " : "") + row.className;
-  const groupLabel = { total: "Tất cả", passed: "Đạt", failed: "Chưa đạt", missing: "Thiếu điểm" }[group];
+  const groupLabel = { total: "Tất cả", passed: "Đạt", failed: "Chưa đạt", missing: "Thiếu điểm", exempt: "Miễn" }[group];
   return <Modal open title={`Chi tiết ${scopeLabel}`} width={1040} onCancel={onClose}
     footer={<Button onClick={onClose}>Đóng</Button>}>
     <Typography.Paragraph type="secondary">{caption}
@@ -55,15 +59,16 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
           onChange={next => { setGroup(next); setPage(1); }} options={[
             { value: "total", label: `Tất cả (${students.length})` },
             { value: "passed", label: `Đạt (${passed})` },
-            { value: "failed", label: `Chưa đạt (${students.length - passed})` },
+            { value: "failed", label: `Chưa đạt (${students.length - passed - exempt})` },
+            ...(exempt ? [{ value: "exempt" as const, label: `Miễn (${exempt})` }] : []),
             { value: "missing", label: `Thiếu điểm (${missing})` },
           ]} />
         <Input allowClear aria-label="Tìm học sinh trong lớp" placeholder="MSHS hoặc họ tên" value={search}
           onChange={event => { setSearch(event.target.value); setPage(1); }} />
         <ReportExport filename="Chi_tiet_tong_ket" caption={`${caption} · ${scopeLabel} · ${groupLabel}`} disabled={!filtered.length}
-          sheets={() => [{ name: "Học sinh", headers: ["MSHS", "Họ và tên", "Lớp", "Điểm TB", "Kết quả", "Môn và cột còn thiếu"],
+          sheets={() => [{ name: "Học sinh", headers: ["MSHS", "Họ và tên", "Lớp", "Điểm TB", "Kết quả", "Môn và cột còn thiếu", ...(showWaived ? ["Môn miễn"] : [])],
             widths: [15, 32, 12, 14, 16, 65], rows: filtered.map(s => [s.studentCode, s.name, s.className, s.score,
-              s.passed ? "Đạt" : "Chưa đạt", s.missingColumns.join(", ")]) }]} />
+              outcome(s), s.missingColumns.join(", "), ...(showWaived ? [s.exemptSubjects?.join(", ") ?? ""] : [])]) }]} />
       </Space>
       <Table<ReportStudent> rowKey="studentCode" size="small" loading={loading} dataSource={filtered}
         scroll={{ x: 910, y: "45vh" }} pagination={{ current: page, onChange: setPage, pageSize: 10, showSizeChanger: false,
@@ -74,8 +79,9 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
           { title: "Họ và tên", dataIndex: "name", width: 190 },
           { title: "Lớp", dataIndex: "className", width: 80 },
           { title: semesterSubjectId == null ? "TB học kỳ" : "TB môn", align: "right", width: 100,
-            render: (_, s) => scoreFormat.format(s.score) },
-          { title: "Kết quả", width: 100, render: (_, s) => s.passed ? "Đạt" : "Chưa đạt" },
+            render: (_, s) => s.score == null ? "—" : scoreFormat.format(s.score) },
+          { title: "Kết quả", width: 100, render: (_, s) => outcome(s) },
+          { title: "Môn miễn", hidden: !showWaived, render: (_, s) => s.exemptSubjects?.join(", ") || "—" },
           { title: "Môn và cột còn thiếu", render: (_, s) => s.missingColumns.length
             ? s.missingColumns.map((gap, i) => <div key={i}>{gap}</div>) : "—" },
           { title: "Tổng kết", width: 104, render: (_, s) =>

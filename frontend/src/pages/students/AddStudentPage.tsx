@@ -1,4 +1,4 @@
-import { Button, Card, Col, DatePicker, Form, Input, Row, Select, message } from "antd";
+import { Button, Card, Col, DatePicker, Form, Input, Modal, Row, Select, message } from "antd";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { canOpen } from "../../auth/access";
@@ -24,7 +24,8 @@ export default function AddStudentPage() {
   const [loading, setLoading] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
 
-  const onFinish = async (values: FormValues) => {
+  const [modal, dialog] = Modal.useModal();
+  const onFinish = async (values: FormValues, confirmDuplicate = false) => {
     setLookup(undefined);
     setLoading(true);
     try {
@@ -36,11 +37,21 @@ export default function AddStudentPage() {
         address: values.address,
         admittedOn: values.admittedOn.format("YYYY-MM-DD"),
         status: "ACTIVE",
-      });
+      }, confirmDuplicate);
       messageApi.success(`Đã tiếp nhận học sinh mã ${displayStudentCode(added)}`);
       form.resetFields();
     } catch (err) {
       const reason = problem(err, "Thêm học sinh thất bại");
+      if (!confirmDuplicate && reason.startsWith("Trùng họ tên và ngày sinh")) {
+        modal.confirm({
+          title: "Kiểm tra hồ sơ trùng",
+          content: reason + " Bạn đã kiểm tra và xác nhận đây là hai học sinh khác nhau?",
+          cancelText: "Kiểm tra lại",
+          okText: "Vẫn lưu",
+          onOk: () => onFinish(values, true),
+        });
+        return;
+      }
       const field = reason.startsWith("Email") ? "email" : reason.startsWith("Ngày sinh") ? "dob"
         : reason.includes("tiếp nhận") ? "admittedOn" : undefined;
       if (field) form.setFields([{ name: field, errors: [reason] }]);
@@ -54,6 +65,7 @@ export default function AddStudentPage() {
   return (
     <div>
       {contextHolder}
+      {dialog}
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
         Tiếp nhận học sinh
       </h2>
@@ -62,7 +74,7 @@ export default function AddStudentPage() {
           <Link to="/students/import">Nhập hồ sơ học sinh từ Excel</Link>
         </div>
         {lookup && <p><Link to="/students" state={{ email: lookup }}>Tra cứu hồ sơ đã dùng email {lookup}</Link></p>}
-        <Form onValuesChange={changed => { if ("email" in changed) setLookup(undefined); }} form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} initialValues={{ admittedOn: dayjs() }} requiredMark>
+        <Form onValuesChange={changed => { if ("email" in changed) setLookup(undefined); }} form={form} layout="vertical" size="large" className="sms-student-form" onFinish={(values) => onFinish(values)} initialValues={{ admittedOn: dayjs() }} requiredMark>
           <Form.Item
             label="Họ và tên"
             name="name"

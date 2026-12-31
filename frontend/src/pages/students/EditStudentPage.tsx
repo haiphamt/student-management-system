@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, DatePicker, Form, Input, Popconfirm, Row, Select, message } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Form, Input, Modal, Popconfirm, Row, Select, message } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import dayjs from "dayjs";
 import { useSearchParams } from "react-router-dom";
@@ -44,7 +44,8 @@ export default function EditStudentPage() {
     }
   }, [form, selected.value]);
 
-  const onFinish = async (values: FormValues) => {
+  const [modal, dialog] = Modal.useModal();
+  const onFinish = async (values: FormValues, confirmDuplicate = false) => {
     if (!selectedId || !editable) return;
     setLoading(true);
     try {
@@ -56,11 +57,21 @@ export default function EditStudentPage() {
         email: values.email,
         address: values.address,
         status: values.status,
-      });
+      }, confirmDuplicate);
       messageApi.success("Cập nhật học sinh thành công");
       setRevision((current) => current + 1);
     } catch (err) {
       const reason = extractError(err, "Cập nhật thất bại");
+      if (!confirmDuplicate && reason.startsWith("Trùng họ tên và ngày sinh")) {
+        modal.confirm({
+          title: "Kiểm tra hồ sơ trùng",
+          content: reason + " Bạn đã kiểm tra và xác nhận đây là hai học sinh khác nhau?",
+          cancelText: "Kiểm tra lại",
+          okText: "Vẫn lưu",
+          onOk: () => onFinish(values, true),
+        });
+        return;
+      }
       const field = reason.startsWith("Email") ? "email" : reason.startsWith("Ngày sinh") ? "dob"
         : reason.includes("tiếp nhận") ? "admittedOn" : undefined;
       if (field) form.setFields([{ name: field, errors: [reason] }]);
@@ -89,12 +100,13 @@ export default function EditStudentPage() {
   return (
     <div>
       {contextHolder}
+      {dialog}
       <h2 style={{ textAlign: "center", fontWeight: 700, marginBottom: 24 }}>
         Sửa thông tin học sinh
       </h2>
       <Card className="sms-student-form-card">
         {(students.error || selected.error) && <Alert showIcon type="error" title={students.error || selected.error} />}
-        <Form form={form} layout="vertical" size="large" className="sms-student-form" onFinish={onFinish} requiredMark>
+        <Form form={form} layout="vertical" size="large" className="sms-student-form" onFinish={(values) => onFinish(values)} requiredMark>
           <Form.Item label="Mã học sinh" htmlFor="edit-student-picker">
             <Select
               id="edit-student-picker"

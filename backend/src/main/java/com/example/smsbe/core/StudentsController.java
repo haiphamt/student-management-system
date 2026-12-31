@@ -169,12 +169,13 @@ public class StudentsController {
 
     @PostMapping
     @Transactional
-    ResponseWrapper<Student> create(@RequestBody StudentInput body) {
+    ResponseWrapper<Student> create(@RequestBody StudentInput body, @RequestParam(defaultValue="false") boolean confirmDuplicate) {
         access.requireStaff("STUDENT_WRITE");
         LocalDate admitted=body.admittedOn()==null?LocalDate.now():body.admittedOn();
         StudentInput valid=validate(body,admitted);
         validateAdmission(valid,true);
         checkEmail(valid.email(),0);
+        if (!confirmDuplicate) checkSimilar(valid,0);
         int id=insert(db,"INSERT INTO student(name,gender,dob,email,address,status,admitted_on) VALUES (?,?,?,?,?,?,?)",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted);
         return data(find(id));
@@ -182,7 +183,7 @@ public class StudentsController {
 
     @PutMapping("/{id}")
     @Transactional
-    ResponseWrapper<Student> update(@PathVariable int id,@RequestBody StudentInput body) {
+    ResponseWrapper<Student> update(@PathVariable int id,@RequestBody StudentInput body, @RequestParam(defaultValue="false") boolean confirmDuplicate) {
         access.requireStaff("STUDENT_WRITE");
         Student old=one(db,"SELECT * FROM student WHERE id=? AND deleted_at IS NULL FOR UPDATE",STUDENT,"học sinh",id);
         LocalDate admitted=body.admittedOn()==null?old.admittedOn():body.admittedOn();
@@ -194,6 +195,7 @@ public class StudentsController {
         StudentInput valid=validate(body,admitted);
         if (admissionChanged || !old.dob().equals(valid.dob())) validateAdmission(valid,false);
         checkEmail(valid.email(),id);
+        if (!confirmDuplicate && (!old.name().equals(valid.name()) || !old.dob().equals(valid.dob()))) checkSimilar(valid,id);
         db.update("UPDATE student SET name=?,gender=?,dob=?,email=?,address=?,status=?,admitted_on=? WHERE id=?",
                 valid.name(),valid.gender(),valid.dob(),valid.email(),valid.address(),valid.status(),admitted,id);
         return data(find(id));
@@ -228,6 +230,19 @@ public class StudentsController {
         if (!Set.of("ACTIVE","INACTIVE").contains(status)) throw bad("Trạng thái không hợp lệ.");
         if (body.dob()==null||body.dob().isAfter(admitted)||admitted.isAfter(LocalDate.now())) throw bad("Ngày sinh hoặc ngày tiếp nhận không hợp lệ.");
         return new StudentInput(name,body.gender(),body.dob(),email,address,status,admitted);
+    }
+
+    private void checkSimilar(StudentInput input,int exceptId) {
+        var matches=db.queryForList("""
+                SELECT id FROM student WHERE deleted_at IS NULL AND dob=? AND id<>?
+                  AND REGEXP_REPLACE(TRIM(name),'[[:space:]]+',' ') COLLATE utf8mb4_0900_as_ci = ?
+                ORDER BY id LIMIT 4
+                """,Integer.class,input.dob(),exceptId,input.name().replaceAll("\\s+"," "));
+        if (!matches.isEmpty()) {
+            var codes=matches.stream().limit(3).map(StudentCode::display).toList();
+            throw conflict("Trùng họ tên và ngày sinh với hồ sơ " + String.join(", ",codes)
+                    + (matches.size()>3 ? " và các hồ sơ khác." : "."));
+        }
     }
 
     private void checkEmail(String email,int exceptId) {

@@ -60,21 +60,21 @@ export async function getStudentById(id: number): Promise<Student> {
   return data.data;
 }
 
-export async function addStudent(payload: StudentPayload): Promise<Student> {
+export async function addStudent(payload: StudentPayload, confirmDuplicate = false): Promise<Student> {
   const { data } = await client.post<ResponseWrapper<Student>>(
     "/v1/student",
-    payload
+    payload, { params: confirmDuplicate ? { confirmDuplicate } : undefined }
   );
   return data.data;
 }
 
 export async function updateStudent(
   id: number,
-  payload: StudentPayload
+  payload: StudentPayload, confirmDuplicate = false
 ): Promise<Student> {
   const { data } = await client.put<ResponseWrapper<Student>>(
     `/v1/student/${id}`,
-    payload
+    payload, { params: confirmDuplicate ? { confirmDuplicate } : undefined }
   );
   return data.data;
 }

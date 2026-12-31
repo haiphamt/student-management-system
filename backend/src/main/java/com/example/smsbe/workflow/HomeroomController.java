@@ -63,7 +63,9 @@ public class HomeroomController {
                 rs.getObject(9, LocalDate.class), !teacher || Integer.valueOf(actor.id()).equals(rs.getObject(6, Integer.class))),
                 teacher, actor.id(), actor.id());
         var teachers = actor.permissions().contains("TEACHING_WRITE") ? db.query("""
-                SELECT u.id,u.display_name FROM app_user u JOIN app_role r ON r.id=u.role_id
+                SELECT u.id,CASE WHEN COUNT(*) OVER (PARTITION BY u.display_name)>1
+                    THEN CONCAT(u.display_name,' · ',u.username) ELSE u.display_name END
+                FROM app_user u JOIN app_role r ON r.id=u.role_id
                 WHERE r.code='TEACHER' AND u.is_active=TRUE ORDER BY u.display_name,u.id
                 """, (rs, n) -> new Teacher(rs.getInt(1), rs.getString(2))) : List.<Teacher>of();
         return ok(new Catalog(rooms, teachers));

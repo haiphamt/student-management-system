@@ -85,6 +85,11 @@ public class WorkflowController {
         return ok(reports.previewRules(change));
     }
 
+    @GetMapping("/reports/subjects")
+    public ResponseWrapper<?> subjectOverview(@RequestParam int semesterId,@RequestParam(required=false) Integer classTermId) {
+        return ok(reports.overview(semesterId,classTermId));
+    }
+
     @GetMapping("/reports/details")
     public ResponseWrapper<?> reportDetails(@RequestParam int semesterId, @RequestParam(required=false) Integer classTermId,
                                              @RequestParam(required=false) Integer grade,
