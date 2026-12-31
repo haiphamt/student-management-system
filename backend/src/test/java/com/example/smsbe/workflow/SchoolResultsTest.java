@@ -10,6 +10,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class SchoolResultsTest {
+    @Test void manualReleaseRequiresEveryNumericSubjectForThePupil() {
+        var subjects = List.of(new SchoolResults.SubjectOption("TOAN","Toán"),
+                new SchoolResults.SubjectOption("VAN","Văn"),new SchoolResults.SubjectOption("GDTC","Giáo dục thể chất"));
+        var term = new SchoolResults.Term(new SchoolResults.Period(1,1,1,"OPEN"),Map.of(),subjects,
+                Map.of(1,Map.of("TOAN",BigDecimal.TEN,"VAN",BigDecimal.ONE),2,Map.of("TOAN",BigDecimal.TEN)));
+        assertEquals(true, SchoolResults.allNumericResultsReady(term,1));
+        assertEquals(false, SchoolResults.allNumericResultsReady(term,2));
+        assertEquals(false, SchoolResults.allNumericResultsReady(term,3));
+    }
     @Test
     void annualAverageWeightsSecondSemesterAndKeepsMissingDistinctFromZero() {
         assertEquals(new BigDecimal("8.7"), SchoolResults.annualAverage(new BigDecimal("6"), new BigDecimal("10")));
@@ -22,9 +31,9 @@ class SchoolResultsTest {
     void onlyLatestClassCountsAfterStudentChangesClasses() {
         var first = new SchoolResults.Classroom(1, 10, "10A1");
         var second = new SchoolResults.Classroom(1, 10, "10A2");
-        var term1 = new SchoolResults.Term(new SchoolResults.Period(11, 1, 1),
+        var term1 = new SchoolResults.Term(new SchoolResults.Period(11, 1, 1, "CLOSED"),
                 Map.of(10, new SchoolResults.Placement(1, first,"An"), 11, new SchoolResults.Placement(1, first,"An")), List.of(), Map.of());
-        var term2 = new SchoolResults.Term(new SchoolResults.Period(12, 1, 2),
+        var term2 = new SchoolResults.Term(new SchoolResults.Period(12, 1, 2, "CLOSED"),
                 Map.of(10, new SchoolResults.Placement(2, second,"An")), List.of(), Map.of());
         assertEquals(Map.of(10, second, 11, first), SchoolResults.latestPlacement(List.of(term2, term1)));
     }
@@ -69,7 +78,7 @@ class SchoolResultsTest {
     @Test
     void missingSubjectsDistinguishUnenteredScoresFromZeroByTerm() {
         var subjects = List.of(new SchoolResults.SubjectOption("TOAN","Toán"),new SchoolResults.SubjectOption("VAN","Văn"));
-        var terms = List.of(new SchoolResults.Term(new SchoolResults.Period(1,1,1),Map.of(),subjects,
+        var terms = List.of(new SchoolResults.Term(new SchoolResults.Period(1,1,1,"OPEN"),Map.of(),subjects,
                 Map.of(1,Map.of("TOAN",BigDecimal.ZERO))));
         assertEquals(List.of("Văn"),SchoolResults.missingSubjects(terms,1,1,subjects));
         assertEquals(List.of("Toán","Văn"),SchoolResults.missingSubjects(terms,1,2,subjects));

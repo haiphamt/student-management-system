@@ -27,7 +27,7 @@ import static com.example.smsbe.workflow.AcademicWorkflow.bad;
 @Service
 public class SchoolResults {
     public record Year(int id, String year, boolean current) { }
-    public record Period(int id, int schoolYearId, int term) { }
+    public record Period(int id, int schoolYearId, int term, String status) { }
     public record Periods(List<Year> years, List<Period> semesters) { }
     public record Classroom(int gradeId, int grade, String className) { }
     public record SubjectOption(String subjectId, String subjectName) { }
@@ -76,9 +76,10 @@ public class SchoolResults {
     public record SubjectResult(String subjectId, String subjectName, BigDecimal semester1,
                                 BigDecimal semester2, BigDecimal annualAverage, String semester1Outcome,
                                 String semester2Outcome, String annualOutcome) { }
+    public record Conduct(String level, String comment) { }
     public record Slip(int studentId, String studentCode, String studentName, int schoolYearId, String year,
                        Integer semesterId, List<SlipTerm> terms, List<SubjectResult> subjects,
-                       DecisionPupil decision, String projectedLearning) { }
+                       DecisionPupil decision, String projectedLearning, Conduct conduct) { }
 
     record Placement(int roomId, Classroom classroom, String name) { }
     record GradeKey(int studentId, int roomId, int semesterSubjectId) { }
@@ -86,7 +87,7 @@ public class SchoolResults {
                 Map<Integer, Map<String, BigDecimal>> scores) { }
 
     private static final ZoneId SCHOOL_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final String ACTIVE_AT_TERM_END_OR_NOW = """
+    static final String ACTIVE_AT_TERM_END_OR_NOW = """
             d.valid_from <= LEAST(?, TIMESTAMP(s.end_date, '23:59:59.999999')) AND
             (d.valid_to IS NULL OR d.valid_to > LEAST(?, TIMESTAMP(s.end_date, '23:59:59.999999')))
             """;
@@ -113,7 +114,7 @@ public class SchoolResults {
     public Periods periods() {
         Actor actor = access.requireAny("REPORT_VIEW", "SELF_VIEW");
         var periods = Access.isSchoolWide(actor) && actor.permissions().contains("REPORT_VIEW")
-                ? db.query("SELECT id,school_year_id,term FROM semester ORDER BY school_year_id DESC,term", SchoolResults::period)
+                ? db.query("SELECT id,school_year_id,term,status FROM semester ORDER BY school_year_id DESC,term", SchoolResults::period)
                 : ownPeriods(requireStudent(actor));
         var years = db.query("SELECT id,year,is_current FROM school_year ORDER BY year DESC",
                 (rs, i) -> new Year(rs.getInt(1), rs.getString(2), rs.getBoolean(3)));
@@ -244,15 +245,30 @@ public class SchoolResults {
         var slipTerms = terms.stream().filter(t -> t.roster().containsKey(studentId)).map(t -> new SlipTerm(
                 t.period().id(), t.period().term(), t.roster().get(studentId).classroom().className())).toList();
         if (slipTerms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Học sinh chưa có lớp trong kỳ báo cáo.");
+        var released = new java.util.HashSet<Integer>();
+        var now = LocalDateTime.now(SCHOOL_ZONE);
+        for (var term : terms) {
+            if (!term.roster().containsKey(studentId)) continue;
+            var period = term.period();
+            if ("PLANNED".equals(period.status())) continue;
+            var deadline = workflow.semester(period.id(), false).gradeEntryDeadline();
+            if ("CLOSED".equals(period.status()) || (deadline != null ? !now.isBefore(deadline)
+                    : allNumericResultsReady(term, studentId))) released.add(period.id());
+        }
+        var conduct = released.contains(semesterId) ? db.query("""
+                SELECT level,comment FROM student_conduct WHERE semester_id=? AND student_id=?
+                """, (rs,n) -> new Conduct(rs.getString(1),rs.getString(2)),semesterId,studentId)
+                .stream().findFirst().orElse(null) : null;
         var outcomes = new LinkedHashMap<String,Map<Integer,String>>();
         db.query("""
-                SELECT ss.subject_id,s.term+1,a.outcome FROM student_subject_assessment a
+                SELECT ss.subject_id,s.term+1,a.outcome,s.id FROM student_subject_assessment a
                 JOIN semester_subject ss ON ss.id=a.semester_subject_id JOIN semester s ON s.id=ss.semester_id
                 WHERE s.school_year_id=? AND (? IS NULL OR s.id=?) AND a.student_id=?
-                  AND ss.is_active=TRUE AND (s.status='CLOSED' OR s.grade_entry_deadline<=?)
-                """, rs -> { outcomes.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
-                        .put(rs.getInt(2),rs.getString(3)); },
-                yearId, semesterId, semesterId, studentId, LocalDateTime.now(SCHOOL_ZONE));
+                  AND ss.is_active=TRUE
+                """, rs -> {
+                    if (released.contains(rs.getInt(4))) outcomes.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                            .put(rs.getInt(2),rs.getString(3));
+                }, yearId, semesterId, semesterId, studentId);
         var subjectResults = subjectsOf(terms).stream().map(s -> {
             BigDecimal first = score(terms, 1, studentId, s.subjectId());
             BigDecimal second = score(terms, 2, studentId, s.subjectId());
@@ -266,7 +282,13 @@ public class SchoolResults {
         var decision = semesterId == null ? decisionPupils(yearId,null,null,studentId).stream().findFirst().orElse(null) : null;
         return new Slip(studentId, StudentCode.display(studentId), name, yearId, year, semesterId, slipTerms,
                 subjectResults, decision, decision == null ? projectedLearning(subjectResults,
-                semesterId == null ? 0 : slipTerms.get(0).term()) : null);
+                semesterId == null ? 0 : slipTerms.get(0).term()) : null, conduct);
+    }
+
+    static boolean allNumericResultsReady(Term term, int studentId) {
+        var numeric = term.subjects().stream().filter(s -> !YearAssessmentController.commentSubject(s.subjectName())).toList();
+        var scores = term.scores().getOrDefault(studentId, Map.of());
+        return !numeric.isEmpty() && numeric.stream().allMatch(s -> scores.containsKey(s.subjectId()));
     }
 
     static String projectedLearning(List<SubjectResult> subjects, int term) {
@@ -299,7 +321,7 @@ public class SchoolResults {
     private List<Period> ownPeriods(int studentId) {
         LocalDateTime now = LocalDateTime.now(SCHOOL_ZONE);
         return db.query("""
-                SELECT DISTINCT s.id,s.school_year_id,s.term FROM semester s JOIN class_term c ON c.semester_id=s.id
+                SELECT DISTINCT s.id,s.school_year_id,s.term,s.status FROM semester s JOIN class_term c ON c.semester_id=s.id
                 JOIN class_detail d ON c.id=d.class_term_id JOIN student st ON st.id=d.student_id
                 WHERE st.id=? AND st.deleted_at IS NULL AND
                 """ + ACTIVE_AT_TERM_END_OR_NOW + " ORDER BY s.school_year_id DESC,s.term",
@@ -312,12 +334,12 @@ public class SchoolResults {
     }
 
     private static Period period(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
-        return new Period(rs.getInt(1), rs.getInt(2), rs.getInt(3) + 1);
+        return new Period(rs.getInt(1), rs.getInt(2), rs.getInt(3) + 1, rs.getString(4));
     }
 
     List<Term> loadTerms(int yearId, Integer semesterId, Integer studentId) {
         var periods = db.query("""
-                SELECT id,school_year_id,term FROM semester WHERE school_year_id=? AND (? IS NULL OR id=?) ORDER BY term
+                SELECT id,school_year_id,term,status FROM semester WHERE school_year_id=? AND (? IS NULL OR id=?) ORDER BY term
                 """, SchoolResults::period, yearId, semesterId, semesterId);
         if (semesterId != null && periods.isEmpty()) throw bad("Học kỳ không thuộc năm học đã chọn.");
         LocalDateTime now = LocalDateTime.now(SCHOOL_ZONE);

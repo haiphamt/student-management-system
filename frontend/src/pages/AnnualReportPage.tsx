@@ -20,7 +20,9 @@ export default function AnnualReportPage() {
   const [subject, setSubject] = useState<string>();
   const periods = useRemote(getResultPeriods, "Không tải được danh sách năm học");
   const years = periods.value?.years ?? [];
-  const yearId = year ?? years.find((item) => item.current)?.id ?? years[0]?.id;
+  const completedYear = years.find((item) => periods.value?.semesters.some((term) =>
+    term.schoolYearId === item.id && term.term === 2 && term.status === "CLOSED"));
+  const yearId = year ?? completedYear?.id ?? years.find((item) => item.current)?.id ?? years[0]?.id;
   const loadYear = useCallback(() => getAnnualReport(yearId!), [yearId]);
   const base = useRemote(yearId == null ? null : loadYear, "Không tải được báo cáo năm học");
   const rooms = base.value?.classes ?? [];

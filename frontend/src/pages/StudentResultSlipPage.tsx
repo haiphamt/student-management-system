@@ -22,7 +22,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
     return !self && Number.isSafeInteger(id) && id > 0 ? id : undefined;
   };
   const [year, setYear] = useState<number | undefined>(() => preset("year"));
-  const [semester, setSemester] = useState<number | "year">(() => preset("semester") ?? "year");
+  const [selection, setSemester] = useState<number | "year" | undefined>(() => preset("semester") ?? (preset("year") ? "year" : undefined));
   const [student, setStudent] = useState<StudentOption | undefined>(() => {
     const id = preset("student");
     return id ? { value: id, label: "HS" + String(id).padStart(6, "0") } : undefined;
@@ -33,8 +33,9 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
   const years = periods.value?.years ?? [];
   const yearId = year ?? years.find((item) => item.current)?.id ?? years[0]?.id;
   const semesters = periods.value?.semesters.filter((item) => item.schoolYearId === yearId) ?? [];
+  const semester = selection ?? semesters.find((item) => item.status === "OPEN")?.id ?? "year";
   const studentId = self ? undefined : student?.value;
-  const semesterId = semester === "year" ? undefined : semester;
+  const semesterId = semester === "year" ? undefined : Number(semester);
   const loadStudents = useCallback(() => findResultStudents(yearId!, query), [yearId, query]);
   const students = useRemote(!self && yearId != null ? loadStudents : null, "Không tìm được học sinh");
   const loadSlip = useCallback(() => getResultSlip(yearId!, semesterId, studentId), [yearId, semesterId, studentId]);
@@ -75,6 +76,9 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
       ["Danh hiệu", awardLabel[decision.award ?? ""] ?? "—"],
       ["Kết quả xét", resultLabel[decision.result ?? ""] ?? "Chưa ghi nhận"],
       ["Nghỉ có phép (buổi)", decision.excused ?? "—"], ["Nghỉ không phép (buổi)", decision.unexcused ?? "—"]);
+  } else if (value?.conduct) {
+    resultRows.push(["Rèn luyện", levelLabel[value.conduct.level] ?? "—"]);
+    if (value.conduct.comment) resultRows.push(["Nhận xét của GVCN", value.conduct.comment]);
   } else if (annual) {
     resultRows.push(["Kết quả xét cuối năm", "Chưa xác nhận"]);
   }
@@ -104,7 +108,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
           <label htmlFor="result-slip-year">Năm học</label>
           <Select id="result-slip-year" style={{ width: "100%" }} value={yearId} loading={periods.loading}
             placeholder="Chọn năm học" options={years.map((item) => ({ value: item.id, label: item.year }))}
-            onChange={(id) => { setYear(id); setSemester("year"); setStudent(undefined); setKeyword(""); }} />
+            onChange={(id) => { setYear(id); setSemester(undefined); setStudent(undefined); setKeyword(""); }} />
         </Col>
         <Col xs={24} sm={12} lg={self ? 12 : 6}>
           <label htmlFor="result-slip-period">Kỳ báo cáo</label>

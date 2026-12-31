@@ -66,7 +66,8 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
     : (staff ? "Phân công chủ nhiệm" : "Công tác chủ nhiệm");
   const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
   const today = schoolDate.format(new Date());
-  const current = rooms.find((item) => item.startDate <= today && today <= item.endDate);
+  const current = annual ? rooms.find((item) => item.endDate < today)
+    : rooms.find((item) => item.startDate <= today && today <= item.endDate);
   const years = new Map(rooms.map((item) => [item.yearId, item.year]));
   const yearId = selection.yearId ?? current?.yearId ?? rooms[0]?.yearId;
   const yearRooms = rooms.filter((item) => item.yearId === yearId);
@@ -75,7 +76,7 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
     ?? (terms.length === 1 ? terms[0] : undefined);
   const classes = yearRooms.filter((item) => item.term === term);
   const room = classes.find((item) => item.id === selection.classId)
-    ?? (annual && classes.length === 1 ? classes[0] : undefined);
+    ?? (annual ? classes[0] : teacher ? classes.find((item) => item.homeroom) : undefined);
   return <PageCard title={title}>
     {catalog.error && <Alert type="error" title={catalog.error} />}
     <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
@@ -175,11 +176,13 @@ function RoomDesk({ room, teachers, teacher, manage, assignmentOnly, gradeWrite,
 function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdit: boolean }) {
   const today = dayjs(schoolDate.format(new Date()));
   const [day, setDay] = useState(today.isAfter(dayjs(room.endDate), "day") ? dayjs(room.endDate) : today);
-  const [subject, setSubject] = useState<number>();
+  const [selected, setSubject] = useState<number>();
   const [saved, refresh] = useState(0);
   const endpoint = `${path}/${room.id}/${mode}`;
-  const subjectLoad = useCallback(() => read<{ id: number; name: string }[]>(endpoint), [endpoint]);
+  const subjectLoad = useCallback(() => read<{ id: number; name: string; writable: boolean }[]>(endpoint), [endpoint]);
   const subjects = useRemote(mode === "subjects" ? subjectLoad : null, "Không tải được danh mục môn");
+  const chosen = subjects.value?.find((item) => item.id === selected) ?? subjects.value?.[0];
+  const subject = chosen?.id;
   const date = day.format("YYYY-MM-DD");
   const upcoming = mode === "attendance" && today.isBefore(room.startDate, "day");
   const ready = !upcoming && (mode !== "subjects" || subject != null);
@@ -197,9 +200,11 @@ function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdi
       <Select id="homeroom-subject" style={{ minWidth: 230 }} placeholder="Chọn môn" value={subject} onChange={setSubject}
         loading={subjects.loading} options={subjects.value?.map((item) => ({ value: item.id, label: item.name }))} />
     </Space>}
+    {mode === "subjects" && chosen && !chosen.writable && <p>Chỉ giáo viên được phân công dạy môn này mới có thể sửa kết quả.</p>}
+    {mode === "subjects" && subjects.value?.length === 0 && <Empty description="Không có môn nhận xét trong phạm vi phụ trách" />}
     {(subjects.error || roster.error) && <Alert type="error" title={subjects.error ?? roster.error} />}
     {ready && <RegisterTable key={`${date}/${subject}/${saved}`} roster={roster.value ?? []} loading={roster.loading} mode={mode}
-      canEdit={canEdit} save={async (rows) => {
+      canEdit={canEdit && (mode !== "subjects" || !!chosen?.writable)} save={async (rows) => {
         await update(mode === "attendance" ? `${fullPath}?date=${date}` : fullPath, { rows });
         refresh((previous) => previous + 1);
       }} />}

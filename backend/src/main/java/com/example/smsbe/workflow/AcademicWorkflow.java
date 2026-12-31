@@ -333,11 +333,20 @@ public class AcademicWorkflow {
                         "dob",rs.getObject("dob",LocalDate.class),"address",rs.getString("address"),"email",rs.getString("email"),
                         "admittedOn",rs.getObject("admittedOn",LocalDate.class),"status",rs.getString("status")),actor.studentId())
                 .stream().findFirst().orElseThrow(Access::forbidden);
-        return Map.of("student",student,"grades",db.queryForList("""
+        var now = LocalDateTime.now(SCHOOL_TIME);
+        var classes = db.queryForList("""
+                SELECT sy.year,s.term+1 term,ct.name className
+                FROM class_detail d JOIN class_term ct ON ct.id=d.class_term_id
+                JOIN semester s ON s.id=ct.semester_id JOIN school_year sy ON sy.id=s.school_year_id
+                WHERE d.student_id=? AND s.status<>'PLANNED' AND
+                """ + SchoolResults.ACTIVE_AT_TERM_END_OR_NOW + """
+                ORDER BY sy.is_current DESC,sy.year DESC,s.term DESC,d.valid_from DESC
+                """, actor.studentId(), now, now);
+        return Map.of("student",student,"classes",classes,"grades",db.queryForList("""
                 SELECT sy.year,s.term+1 term,ms.subject_name subjectName,ss.applied_type_name scoreType,
                     ss.column_no columnNo,e.score FROM score_entry e JOIN score_sheet ss ON ss.id=e.score_sheet_id
                 JOIN semester_subject ms ON ms.id=ss.semester_subject_id JOIN semester s ON s.id=ms.semester_id
-                JOIN school_year sy ON sy.id=s.school_year_id WHERE e.student_id=?
+                JOIN school_year sy ON sy.id=s.school_year_id WHERE e.student_id=? AND ms.is_active=TRUE
                   AND (ss.locked_at IS NOT NULL OR s.status='CLOSED'
                       OR s.grade_entry_deadline<=TIMESTAMPADD(HOUR,7,UTC_TIMESTAMP()))
                 ORDER BY sy.year DESC,s.term,ms.subject_name,ss.score_type_id,ss.column_no

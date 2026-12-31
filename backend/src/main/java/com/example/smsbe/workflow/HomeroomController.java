@@ -29,7 +29,7 @@ public class HomeroomController {
     record Classroom(int id, int yearId, String year, int term, String name, Integer teacherId, String teacherName,
                      LocalDate startDate, LocalDate endDate, boolean homeroom) {}
     record Teacher(int id, String name) {}
-    record Subject(int id, String name) {}
+    record Subject(int id, String name, boolean writable) {}
     record Catalog(List<Classroom> classes, List<Teacher> teachers) {}
     record Assignment(Integer teacherId) {}
     record Pupil(int id, String code, String name, String value, String comment) {}
@@ -88,13 +88,18 @@ public class HomeroomController {
     ResponseWrapper<List<Subject>> subjects(@PathVariable int classId) {
         var actor = access.require("HOMEROOM_VIEW");
         var room = room(classId, false);
+        boolean teacher = Access.TEACHER.equals(actor.role());
+        boolean seeClass = !teacher || Integer.valueOf(actor.id()).equals(room.teacher());
+        boolean gradeWrite = teacher && actor.permissions().contains("GRADE_WRITE");
         return ok(db.query("""
-                SELECT ss.id,ss.subject_name FROM semester_subject ss WHERE ss.semester_id=? AND ss.is_active=TRUE
-                AND (?=FALSE OR EXISTS (SELECT 1 FROM teaching_assignment a WHERE a.class_term_id=?
-                    AND a.semester_subject_id=ss.id AND a.teacher_user_id=? AND a.is_active=TRUE))
+                SELECT ss.id,ss.subject_name,EXISTS (SELECT 1 FROM teaching_assignment a WHERE a.class_term_id=?
+                    AND a.semester_subject_id=ss.id AND a.teacher_user_id=? AND a.is_active=TRUE) assigned
+                FROM semester_subject ss WHERE ss.semester_id=? AND ss.is_active=TRUE
                 ORDER BY ss.subject_name
-                """, (rs, n) -> new Subject(rs.getInt(1), rs.getString(2)), room.semesterId(),
-                Access.TEACHER.equals(actor.role()), classId, actor.id()).stream()
+                """, (rs, n) -> new Subject(rs.getInt(1), rs.getString(2), rs.getBoolean(3)),
+                classId, actor.id(), room.semesterId()).stream()
+                .filter(subject -> seeClass || subject.writable())
+                .map(subject -> new Subject(subject.id(), subject.name(), subject.writable() && gradeWrite))
                 .filter(subject -> YearAssessmentController.commentSubject(subject.name())).toList());
     }
 
@@ -176,7 +181,9 @@ public class HomeroomController {
 
     private Actor subjectActor(Room room, int subjectId, boolean write) {
         var actor = access.require("HOMEROOM_VIEW");
-        access.requireTeaching(actor, room.id(), subjectId);
+        if (write || !Integer.valueOf(actor.id()).equals(room.teacher())) {
+            access.requireTeaching(actor, room.id(), subjectId);
+        }
         if (write && !(Access.TEACHER.equals(actor.role()) && actor.permissions().contains("GRADE_WRITE"))) throw Access.forbidden();
         var name = db.queryForList("SELECT subject_name FROM semester_subject WHERE id=? AND semester_id=? AND is_active=TRUE", String.class,
                 subjectId, room.semesterId()).stream().findFirst();

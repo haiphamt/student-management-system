@@ -109,6 +109,6 @@ export const getReportDetails = (scope: ReportScope & { grade?: number }) =>
   read<ReportDetails>(`${root}/reports/details`, scope);
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
 export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);
-export const getPersonalGrades = () => read<{ student: Student; grades: PersonalGrade[] }>(`${root}/me/grades`);
+export const getPersonalGrades = () => read<{ student: Student; classes: { year: string; term: number; className: string }[]; grades: PersonalGrade[] }>(`${root}/me/grades`);
 
 export const semesterLabel = (semester: SemesterOption) => `${semester.year} · Học kỳ ${semester.term}`;

@@ -75,7 +75,8 @@ export default function PersonalPage() {
   const profile = useRemote(getPersonalGrades, "Không tải được hồ sơ và điểm cá nhân");
   const [year, setYear] = useState<string>();
   const [term, setTerm] = useState<number>();
-  const { student, grades } = profile.value ?? {};
+  const { student, grades, classes } = profile.value ?? {};
+  const placement = classes?.find((item) => (!year || item.year === year) && (term == null || item.term === term));
   const groups = groupGrades((grades ?? []).filter((g) =>
     (!year || g.year === year) && (term == null || g.term === term)));
   return <PageCard title="Hồ sơ và điểm của tôi">
@@ -85,6 +86,8 @@ export default function PersonalPage() {
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={[
         { key: "id", label: "Mã học sinh", children: displayStudentCode(student) },
         { key: "name", label: "Họ và tên", children: student.name },
+        { key: "class", label: "Lớp", children: placement?.className ?? "Chưa xếp lớp" },
+        { key: "semester", label: "Học kỳ", children: placement ? `HK${placement.term} · ${placement.year}` : "—" },
         { key: "dob", label: "Ngày sinh", children: dayjs(student.dob).format("DD/MM/YYYY") },
         { key: "gender", label: "Giới tính", children: GENDER_LABEL[student.gender] },
         { key: "email", label: "Email", children: student.email },

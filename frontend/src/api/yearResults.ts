@@ -1,7 +1,7 @@
 import { read } from "./requests";
 
 type YearOption = { id: number; year: string; current: boolean };
-type SemesterOption = { id: number; schoolYearId: number; term: number };
+type SemesterOption = { id: number; schoolYearId: number; term: number; status: string };
 type AnnualRoom = { gradeId: number; grade: number; className: string };
 type ReportTotals = {
   total: number;
@@ -45,6 +45,7 @@ export type ResultSlip = {
   semesterId: number | null;
   decision: DecisionPupil | null;
   projectedLearning: string | null;
+  conduct: { level: string; comment: string | null } | null;
   terms: { semesterId: number; term: number; className: string }[];
   subjects: {
     subjectId: string;

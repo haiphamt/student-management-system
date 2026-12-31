@@ -49,6 +49,14 @@ class HomeroomAccessTest {
         verifyNoInteractions(db);
     }
 
+    @Test void homeroomTeacherCanSeeOtherSubjectsButCannotWriteThem() {
+        as(Access.TEACHER, 7, "HOMEROOM_VIEW", "GRADE_WRITE");
+        doThrow(Access.forbidden()).when(access).requireTeaching(any(),eq(1),eq(3));
+        when(db.queryForList(anyString(),eq(String.class),eq(3),eq(2))).thenReturn(List.of("Giáo dục thể chất"));
+        controller.outcomes(1,3);
+        forbidden(() -> controller.saveOutcomes(1,3,empty));
+    }
+
     @Test void assignedTeacherCanReadConduct() {
         as(Access.TEACHER, 7, "HOMEROOM_VIEW");
         controller.conduct(1);
