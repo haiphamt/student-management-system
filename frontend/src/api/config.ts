@@ -1,4 +1,5 @@
 import { create, read } from "./requests";
+import axios from "axios";
 import client from "./client";
 import type { Grade, ResponseWrapper, ScoreType, Subject } from "../types";
 
@@ -98,9 +99,13 @@ export async function deleteSubject(id: string): Promise<Subject[]> {
 
 // ---- Score types (loại điểm / cột điểm) ----
 export async function getScoreTypes(): Promise<ScoreType[]> {
-  const { data } = await client.get<ResponseWrapper<ScoreType[]>>(
-    "/v1/config/scoreType"
-  );
+  const load = () => client.get<ResponseWrapper<ScoreType[]>>("/v1/config/scoreType", { timeout: 8000 });
+  const { data } = await load().catch(async (error: unknown) => {
+    if (!axios.isAxiosError(error) || axios.isCancel(error)
+      || (error.response && ![502, 503, 504].includes(error.response.status))) throw error;
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+    return load();
+  });
   return data.data;
 }
 export async function addScoreType(payload: {

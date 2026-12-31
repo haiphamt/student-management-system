@@ -22,6 +22,7 @@ import static com.example.smsbe.core.Api.*;
 @RequestMapping("/v1/school-year")
 public class SchoolController {
     record Year(int id,String year,boolean current) {}
+    record SchoolCalendar(List<Year> years,List<Semester> semesters) {}
     record Grade(int id,int grade) {}
     record ClassInfo(int id,Grade grade,String name,int total) {}
     record GradeDetail(int id,int grade,List<ClassInfo> classes) {}
@@ -64,6 +65,15 @@ public class SchoolController {
     ResponseWrapper<List<Year>> years() {
         access.require("SCHOOL_VIEW");
         return data(db.query("SELECT * FROM school_year ORDER BY year DESC",YEAR));
+    }
+
+    @GetMapping("/calendar")
+    @Transactional(readOnly = true)
+    ResponseWrapper<SchoolCalendar> calendar() {
+        access.require("SCHOOL_VIEW");
+        return data(new SchoolCalendar(
+                db.query("SELECT * FROM school_year ORDER BY year DESC", YEAR),
+                db.query("SELECT * FROM semester ORDER BY school_year_id,term", SEMESTER)));
     }
 
     @GetMapping("/{id}")

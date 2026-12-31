@@ -168,14 +168,14 @@ public class HomeroomController {
         var actor = access.require("HOMEROOM_VIEW");
         if (Access.TEACHER.equals(actor.role())) {
             if (!Integer.valueOf(actor.id()).equals(room.teacher())) throw Access.forbidden();
-        } else if (write && !actor.permissions().contains("ROSTER_WRITE")) throw Access.forbidden();
+        } else if (write) throw Access.forbidden();
         return actor;
     }
 
     private Actor subjectActor(Room room, int subjectId, boolean write) {
         var actor = access.require("HOMEROOM_VIEW");
         access.requireTeaching(actor, room.id(), subjectId);
-        if (write && !(actor.permissions().contains("GRADE_WRITE") || actor.permissions().contains("ROSTER_WRITE"))) throw Access.forbidden();
+        if (write && !(Access.TEACHER.equals(actor.role()) && actor.permissions().contains("GRADE_WRITE"))) throw Access.forbidden();
         var name = db.queryForList("SELECT subject_name FROM semester_subject WHERE id=? AND semester_id=? AND is_active=TRUE", String.class,
                 subjectId, room.semesterId()).stream().findFirst();
         if (name.isEmpty() || !YearAssessmentController.commentSubject(name.get())) throw bad("Chọn môn được đánh giá bằng nhận xét trong học kỳ của lớp.");

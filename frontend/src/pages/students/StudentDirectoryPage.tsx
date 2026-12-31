@@ -146,7 +146,8 @@ export default function StudentDirectoryPage() {
     </div>
     {error && <Alert title={error} type="error" showIcon style={{ marginBottom: 12 }} />}
     <Table<Student> rowKey="id" size="small" loading={loadingStudents} dataSource={students.value?.content ?? []}
-      className="sms-student-table" columns={columns} tableLayout="fixed" locale={{ emptyText: "Không tìm thấy học sinh" }}
+      className="sms-student-table" columns={columns} tableLayout="fixed"
+      locale={{ emptyText: loadingStudents ? "Đang tải danh sách…" : error ? "Chưa tải được danh sách" : "Không tìm thấy học sinh" }}
       pagination={{ current: page, pageSize: size, total: students.value?.totalItems ?? 0, showSizeChanger: true,
         pageSizeOptions: ["10", "20", "50"], showTotal: (total) => `${total} học sinh`,
         onChange: (nextPage, nextSize) => { setPage(nextSize === size ? nextPage : 1); setSize(nextSize); } }} />

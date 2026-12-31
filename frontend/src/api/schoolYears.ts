@@ -8,6 +8,10 @@ import type {
   Semester,
 } from "../types";
 
+export function getSchoolCalendar() {
+  return read<{ years: SchoolYear[]; semesters: Semester[] }>("/v1/school-year/calendar");
+}
+
 export async function getSchoolYears(): Promise<SchoolYear[]> {
   const { data } = await client.get<ResponseWrapper<SchoolYear[]>>(
     "/v1/school-year"

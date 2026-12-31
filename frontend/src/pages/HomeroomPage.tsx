@@ -59,6 +59,11 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
   const [revision, refresh] = useState(0);
   const catalog = useRemote(catalogLoad, "Không tải được danh mục lớp", revision);
   const teacher = actor?.role === "TEACHER";
+  const staff = actor?.role === "ACADEMIC_STAFF";
+  const confirm = can(actor, "YEAR_ASSESS_CONFIRM");
+  const title = annual
+    ? (staff ? "Kết quả xét cuối năm" : "Đánh giá và xét cuối năm")
+    : (staff ? "Phân công chủ nhiệm" : "Công tác chủ nhiệm");
   const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
   const today = schoolDate.format(new Date());
   const current = rooms.find((item) => item.startDate <= today && today <= item.endDate);
@@ -69,42 +74,44 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
   const term = selection.term ?? (current?.yearId === yearId ? current?.term : undefined)
     ?? (terms.length === 1 ? terms[0] : undefined);
   const classes = yearRooms.filter((item) => item.term === term);
-  const room = classes.find((item) => item.id === selection.classId);
-  return <PageCard title={annual ? "Đánh giá và xét cuối năm" : "Công tác chủ nhiệm"}>
+  const room = classes.find((item) => item.id === selection.classId)
+    ?? (annual && classes.length === 1 ? classes[0] : undefined);
+  return <PageCard title={title}>
     {catalog.error && <Alert type="error" title={catalog.error} />}
     <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
-      <Col xs={24} sm={8}>
+      <Col xs={24} sm={annual ? 12 : 8}>
         <label htmlFor="homeroom-year">Năm học</label>
         <Select<number> id="homeroom-year" style={{ width: "100%" }} placeholder="Chọn năm học"
           loading={catalog.loading} disabled={!years.size} value={yearId}
           onChange={(yearId) => select({ yearId })}
           options={[...years].map(([value, label]) => ({ value, label }))} />
       </Col>
-      <Col xs={24} sm={8}>
+      {!annual && <Col xs={24} sm={8}>
         <label htmlFor="homeroom-semester">Học kỳ</label>
         <Select<number> id="homeroom-semester" style={{ width: "100%" }} placeholder="Chọn học kỳ"
-          disabled={annual || !terms.length} value={term}
+          disabled={!terms.length} value={term}
           onChange={(term) => select({ yearId, term })}
           options={terms.map((value) => ({ value, label: `Học kỳ ${value}` }))} />
-      </Col>
-      <Col xs={24} sm={8}>
-        <label htmlFor="homeroom-class">Lớp</label>
+      </Col>}
+      <Col xs={24} sm={annual ? 12 : 8}>
+        <label htmlFor="homeroom-class">{annual ? "Lớp học kỳ 2" : "Lớp"}</label>
         <Select<number> id="homeroom-class" style={{ width: "100%" }} placeholder="Chọn lớp"
           disabled={!classes.length} value={room?.id} showSearch optionFilterProp="label"
           onChange={(classId) => select({ yearId, term, classId })}
-          options={classes.map((item) => ({ value: item.id, label: item.name }))} />
+          options={classes.map((item) => ({ value: item.id, label: teacher && !annual && item.homeroom
+            ? `${item.name} · Chủ nhiệm` : item.name }))} />
       </Col>
     </Row>
     {!room && !catalog.loading && !catalog.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={!rooms.length ? "Chưa có lớp trong phạm vi phụ trách"
-        : term == null ? "Chọn học kỳ và lớp để xem danh sách học sinh" : "Chọn lớp để xem danh sách học sinh"} />}
+      description={!rooms.length ? (teacher && annual ? "Bạn chưa được phân công chủ nhiệm lớp học kỳ 2." : "Chưa có lớp trong phạm vi phụ trách")
+        : term == null ? "Chọn học kỳ và lớp" : staff && !annual ? "Chọn lớp để xem phân công chủ nhiệm" : "Chọn lớp để xem danh sách học sinh"} />}
     {room && (annual ? <Tabs key={room.id} destroyOnHidden items={[
       { key: "learning", label: "Theo kết quả học tập", children: <AnnualLearning roomId={room.id} /> },
-      { key: "decision", label: "Xét lên lớp và xác nhận",
-        children: <AnnualReview room={room} confirm={can(actor, "YEAR_ASSESS_CONFIRM")} promote={can(actor, "ROSTER_WRITE")} /> },
+      { key: "decision", label: confirm ? "Xét lên lớp và xác nhận" : "Kết quả xét lên lớp",
+        children: <AnnualReview room={room} confirm={confirm} promote={can(actor, "ROSTER_WRITE")} /> },
     ]} />
       : <RoomDesk key={room.id} room={room} teachers={catalog.value?.teachers ?? []} teacher={teacher}
-        manage={can(actor, "TEACHING_WRITE")} rosterWrite={can(actor, "ROSTER_WRITE")} gradeWrite={can(actor, "GRADE_WRITE")}
+        manage={can(actor, "TEACHING_WRITE")} assignmentOnly={staff} gradeWrite={can(actor, "GRADE_WRITE")}
         onChange={() => refresh((previous) => previous + 1)} />)}
   </PageCard>;
 }
@@ -120,9 +127,7 @@ function AnnualLearning({ roomId }: { roomId: number }) {
   ];
   return <>
     {review.error && <Alert type="error" title={review.error} style={{ marginBottom: 12 }} />}
-    {review.value && <p style={{ marginBottom: 12 }}>
-      {review.value.closed ? "Tổng hợp theo kết quả môn học." : "Kết quả dự kiến. Hai học kỳ chưa đóng đầy đủ."}
-    </p>}
+    {review.value && !review.value.closed && <p>Kết quả dự kiến. Năm học chưa kết thúc.</p>}
     {rows.length > 0 && <Space wrap size={16} style={{ marginBottom: 12 }}>
       <span>Đủ kết quả <strong>{rows.filter((row) => row.learning != null).length}/{rows.length}</strong></span>
       <span>Xuất sắc <strong>{rows.filter((row) => row.award === "EXCELLENT").length}</strong></span>
@@ -133,9 +138,9 @@ function AnnualLearning({ roomId }: { roomId: number }) {
   </>;
 }
 
-function RoomDesk({ room, teachers, teacher, manage, rosterWrite, gradeWrite, onChange }: {
+function RoomDesk({ room, teachers, teacher, manage, assignmentOnly, gradeWrite, onChange }: {
   room: Classroom; teachers: Catalog["teachers"]; teacher: boolean; manage: boolean;
-  rosterWrite: boolean; gradeWrite: boolean; onChange: () => void;
+  assignmentOnly: boolean; gradeWrite: boolean; onChange: () => void;
 }) {
   const [assigned, setAssigned] = useState<number | null>(room.teacherId);
   const [saving, setSaving] = useState(false);
@@ -158,12 +163,12 @@ function RoomDesk({ room, teachers, teacher, manage, rosterWrite, gradeWrite, on
           options={teachers.map((item) => ({ value: item.id, label: item.name }))} /></Col>
       <Col><Button onClick={() => void assign()} loading={saving} disabled={assigned === room.teacherId}>Lưu phân công</Button></Col>
     </Row> : <p>Giáo viên chủ nhiệm: {room.teacherName ?? "Chưa phân công"}</p>}
-    <Tabs destroyOnHidden items={([
+    {!assignmentOnly && <Tabs destroyOnHidden items={([
       ...(room.homeroom ? ["attendance", "conduct"] : []), "subjects",
     ] as Mode[]).map((mode) => ({ key: mode, label: modes[mode].label,
       children: <Register key={mode} room={room} mode={mode}
-        canEdit={mode === "subjects" ? (teacher ? gradeWrite : rosterWrite) : room.homeroom && (teacher || rosterWrite)} />,
-    }))} />
+        canEdit={teacher && (mode === "subjects" ? gradeWrite : room.homeroom)} />,
+    }))} />}
   </>;
 }
 
@@ -280,7 +285,7 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
       detail={promote && result.confirmed && result.rows.some((row) => row.result === "PROMOTED")
         ? <Button type="primary" onClick={() => setPromotionOpen(true)}>Xếp lớp năm sau</Button> : undefined}>
       {result.confirmedAt ? `Xác nhận lúc ${schoolDateTime.format(new Date(result.confirmedAt))}`
-        : "Đối chiếu chuyên cần và dữ liệu đánh giá của lớp trước khi xác nhận."}
+        : confirm ? "Đối chiếu chuyên cần và dữ liệu đánh giá của lớp trước khi xác nhận." : "Chưa được Ban giám hiệu xác nhận."}
     </StatusNotice></div>}
     {confirm && result && !result.confirmed && <Space wrap style={{ marginBottom: 12 }}>
       <Checkbox checked={checked} onChange={(event) => setChecked(event.target.checked)}>Đã đối chiếu chuyên cần cả năm</Checkbox>

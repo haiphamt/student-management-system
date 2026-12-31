@@ -44,13 +44,13 @@ export default function ScoreTypesPage() {
   return <PageCard title="Quy định loại kiểm tra">
     {holder}
     <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
-      {data.error && <Alert title={data.error} type="error" showIcon />}
-      <div>
-        <p>Có thể thay đổi danh mục loại kiểm tra và số cột điểm theo số bài thực tế. Khi tạo cột, hệ thống lưu tên loại kiểm tra và hệ số đang áp dụng.</p>
-        <p>Điểm trung bình môn bằng tổng (điểm × hệ số) chia cho tổng hệ số.</p>
-      </div>
-      {writable && <Button type="primary" onClick={() => open(null)}>Thêm loại kiểm tra</Button>}
-      <Table<ScoreType> rowKey="id" loading={data.loading} dataSource={data.value} bordered size="small" pagination={false} scroll={{ x: "max-content" }} columns={[
+      {data.error && <Alert title={data.error} type="error" showIcon
+        action={<Button onClick={() => setRevision((value) => value + 1)}>Thử lại</Button>} />}
+      <p>Điểm trung bình môn = Tổng (điểm × hệ số) / Tổng hệ số.</p>
+      {writable && <Button type="primary" disabled={!data.value} onClick={() => open(null)}>Thêm loại kiểm tra</Button>}
+      {!data.error && <Table<ScoreType> rowKey="id" loading={data.loading} dataSource={data.value}
+        locale={{ emptyText: data.loading ? "Đang tải…" : "Chưa có loại kiểm tra" }}
+        bordered size="small" pagination={false} scroll={{ x: "max-content" }} columns={[
         { title: "Loại kiểm tra", dataIndex: "type" },
         { title: "Hệ số mặc định", dataIndex: "weight", width: 150 },
         ...(writable ? [{ title: "Hành động", key: "action", render: (_: unknown, row: ScoreType) => <Space>
@@ -72,7 +72,7 @@ export default function ScoreTypesPage() {
             }}><Button type="link" danger>Xóa</Button></Popconfirm>
           )}
         </Space> }] : []),
-      ]} />
+      ]} />}
     </Space>
     <Modal className="sms-form-dialog" title={editing ? "Chỉnh sửa loại kiểm tra" : "Thêm loại kiểm tra"} open={editing !== undefined} forceRender onCancel={() => setEditing(undefined)} okText="Lưu" cancelText="Hủy" confirmLoading={busy} onOk={() => form.submit()}>
       <Form form={form} layout="vertical" size="large" onFinish={save}>

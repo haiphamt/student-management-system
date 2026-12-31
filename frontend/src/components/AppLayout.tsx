@@ -183,7 +183,12 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
         {(admin ? adminNavigation : navigation).map((entry) => {
           if ("path" in entry) return canOpen(actor, entry.path) ? renderLink(entry) : null;
 
-          const items = entry.items.filter((item) => canOpen(actor, item.path));
+          const items = entry.items.filter((item) => canOpen(actor, item.path)).map((item) => {
+            if (actor.role !== "ACADEMIC_STAFF") return item;
+            if (item.path === "/homeroom") return { ...item, label: "Phân công chủ nhiệm" };
+            if (item.path === "/summary/year-assessment") return { ...item, label: "Kết quả xét cuối năm" };
+            return item;
+          });
           if (!items.length) return null;
 
           const active = items.some((item) => item.path === location.pathname);

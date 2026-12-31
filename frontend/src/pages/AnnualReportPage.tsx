@@ -135,9 +135,6 @@ export default function AnnualReportPage() {
           <Table.Summary.Cell index={5} align="right"><strong>{displayRate(report.value.completionRate)}</strong></Table.Summary.Cell>
           {subject != null && <Table.Summary.Cell index={6} align="right">{displayAverage(report.value.average)}</Table.Summary.Cell>}
         </Table.Summary.Row> : null} />
-      {rows.length > 0 && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-        Mỗi học sinh được tính một lần theo lớp ở học kỳ gần nhất có dữ liệu. Đủ dữ liệu khi có điểm đã chốt ở cả hai học kỳ cho {subject == null ? "tất cả môn có điểm số" : "môn đang chọn"}.
-      </Typography.Paragraph>}
       {subject == null && <section style={{ marginTop: 24 }}>
         <Space wrap size={[16, 8]}>
           <strong>Kết quả xét cuối năm đã xác nhận</strong>
@@ -145,7 +142,7 @@ export default function AnnualReportPage() {
             aria-label="Nhóm kết quả xét cuối năm" options={[{ label: "Theo lớp", value: "classes" }, { label: "Theo khối", value: "grades" }]} />}
         </Space>
         {decisions.error ? <Alert type="error" title={decisions.error} /> : decisions.loading ? <p>Đang tải kết quả…</p>
-          : !decisions.value || !groups.length ? <p>Chưa có kết quả đã xác nhận trong phạm vi đã chọn.</p> : <>
+          : !decisions.value || !groups.length ? <p>Chưa có kết quả được xác nhận.</p> : <>
           <p>Tỷ lệ tính trên số học sinh đã xác nhận kết quả. Mỗi học sinh được tính theo danh hiệu đã ghi.</p>
           <DecisionTable groups={groups} metrics={levels} title="Mức học tập" students={decisions.value.students} year={yearName} open={setDetail} />
           <DecisionTable groups={groups} metrics={outcomes} title="Danh hiệu và kết quả xét" students={decisions.value.students} year={yearName} open={setDetail} />
