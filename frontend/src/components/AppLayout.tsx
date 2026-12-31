@@ -31,7 +31,9 @@ import {
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { can, canOpen, firstPath, roleLabel, type AppPath } from "../auth/access";
 import { prepareCalendar } from "../api/schoolYears";
+import { getHomeroomCatalog } from "../api/homeroom";
 import { useSession } from "../auth/context";
+import { useRemote } from "./useRemote";
 import "./AppLayout.css";
 
 const { Content } = Layout;
@@ -77,6 +79,7 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
     id: "grades", icon: <ProfileOutlined aria-hidden="true" />, label: "Điểm số",
     items: [
       { icon: <FileTextOutlined aria-hidden="true" />, label: "Bảng điểm môn học", path: "/transcript" },
+      { icon: <FormOutlined aria-hidden="true" />, label: "Đánh giá môn bằng nhận xét", path: "/subject-assessments" },
       { icon: <AuditOutlined aria-hidden="true" />, label: "Đề nghị sửa điểm", path: "/grade-requests" },
     ],
   },
@@ -112,6 +115,8 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { actor, end } = useSession();
+  const teacher = actor?.role === "TEACHER";
+  const catalog = useRemote(teacher && canOpen(actor, "/homeroom") ? getHomeroomCatalog : null, "Không tải được phân công lớp");
   const canPrepare = location.pathname !== "/students" && canOpen(actor, "/students") && can(actor, "SCHOOL_VIEW");
   useEffect(() => {
     if (canPrepare && location.pathname === "/students/add") prepareCalendar();
@@ -174,17 +179,26 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
     </li>
   );
 
+  const showItem = (item: NavigationItem) => {
+    if (!canOpen(actor, item.path)) return false;
+    if (!teacher) return true;
+    if (item.path === "/homeroom") return !!catalog.value?.classes.some((room) => room.homeroom);
+    if (item.path === "/summary/year-assessment") return !!catalog.value?.classes.some((room) => room.homeroom && room.term === 2);
+    if (item.path === "/subject-assessments") return Boolean(catalog.value?.qualitativeClassIds?.length);
+    return true;
+  };
+
   const menu = (
     <nav id="sms-navigation" className="sms-menu" aria-label={navLabel}>
       <ul className="sms-menu-list">
         {(admin ? adminNavigation : navigation).map((entry) => {
           if ("path" in entry) {
-            if (!canOpen(actor, entry.path)) return null;
+            if (!showItem(entry)) return null;
             return renderLink(entry.path === "/homeroom" && actor.role === "ACADEMIC_STAFF"
               ? { ...entry, label: "Phân công chủ nhiệm" } : entry);
           }
 
-          const items = entry.items.filter((item) => canOpen(actor, item.path)).map((item) => {
+          const items = entry.items.filter(showItem).map((item) => {
             if (actor.role !== "ACADEMIC_STAFF") return item;
             if (item.path === "/summary/year-assessment") return { ...item, label: "Kết quả xét cuối năm" };
             return item;
@@ -263,7 +277,7 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
           </aside>
         )}
         <Content className="sms-content">
-          <Outlet />
+          <Outlet context={catalog} />
         </Content>
       </div>
     </Layout>

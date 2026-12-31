@@ -34,6 +34,7 @@ const access = {
   "/class-list": "ROSTER_VIEW",
   "/teaching": "TEACHING_VIEW",
   "/homeroom": "HOMEROOM_VIEW",
+  "/subject-assessments": "HOMEROOM_VIEW",
   "/transcript": "GRADE_VIEW",
   "/grade-requests": ["GRADE_REQUEST", "GRADE_APPROVE"],
   "/summary/subject": "REPORT_VIEW",
@@ -66,6 +67,7 @@ export function firstPath(actor: Actor | null): AppPath | undefined {
 }
 
 export function canOpen(actor: Actor | null, path: AppPath): boolean {
+  if (path === "/subject-assessments" && actor?.role !== "TEACHER") return false;
   const isAdminPath = path in adminAccess;
   return isAdminPath === (actor?.role === "ADMIN") && can(actor, access[path]);
 }

@@ -2,7 +2,9 @@ import { Alert, Button, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumb
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useCallback, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { create, problem, read, update } from "../api/requests";
+import { getHomeroomCatalog, type Classroom, type HomeroomCatalog, type HomeroomCatalogState } from "../api/homeroom";
 import { can } from "../auth/access";
 import { useSession } from "../auth/context";
 import PageCard from "../components/PageCard";
@@ -13,11 +15,6 @@ import AnnualDecisionDialog, { type AnnualSubject, type IndividualReview } from 
 import HomeroomGrades from "./HomeroomGrades";
 import { awards, levels, results, schoolDateTime } from "./school/annualDecisionLabels";
 
-interface Classroom {
-  id: number; yearId: number; year: string; term: number; name: string;
-  teacherId: number | null; teacherName: string | null; startDate: string; endDate: string; homeroom: boolean;
-}
-interface Catalog { classes: Classroom[]; teachers: { id: number; name: string }[] }
 interface Pupil { id: number; code: string; name: string; value: string | null; comment: string | null }
 interface Entry { studentId: number; value?: string; comment?: string }
 interface Decision {
@@ -37,7 +34,6 @@ interface AcademicRow {
 interface Recheck { conduct?: string; scores?: Record<string, number>; outcomes?: Record<string, string> }
 
 const path = "/v1/homeroom";
-const catalogLoad = () => read<Catalog>(path);
 const schoolDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 const labels: Record<string, string> = {
   PRESENT: "Có mặt", EXCUSED: "Nghỉ có phép", UNEXCUSED: "Nghỉ không phép",
@@ -54,18 +50,24 @@ const modes = {
 } as const;
 type Mode = keyof typeof modes;
 
-export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
+export default function HomeroomPage({ annual = false, subjectsOnly = false }: { annual?: boolean; subjectsOnly?: boolean }) {
   const { actor } = useSession();
   const [selection, select] = useState<{ yearId?: number; term?: number; classId?: number }>({});
   const [revision, refresh] = useState(0);
-  const catalog = useRemote(catalogLoad, "Không tải được danh mục lớp", revision);
   const teacher = actor?.role === "TEACHER";
+  const teacherCatalog = useOutletContext<HomeroomCatalogState>();
+  const staffCatalog = useRemote(teacher ? null : getHomeroomCatalog, "Không tải được danh mục lớp", revision);
+  const catalog = teacher ? teacherCatalog : staffCatalog;
   const staff = actor?.role === "ACADEMIC_STAFF";
   const confirm = can(actor, "YEAR_ASSESS_CONFIRM");
-  const title = annual
+  const title = subjectsOnly ? "Đánh giá môn bằng nhận xét" : annual
     ? (staff ? "Kết quả xét cuối năm" : "Đánh giá và xét cuối năm")
     : (staff ? "Phân công chủ nhiệm" : "Công tác chủ nhiệm");
-  const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
+  const rooms = catalog.value?.classes.filter((room) => {
+    if (subjectsOnly) return catalog.value?.qualitativeClassIds?.includes(room.id);
+    if (teacher && !room.homeroom) return false;
+    return !annual || (room.term === 2 && room.homeroom);
+  }) ?? [];
   const today = schoolDate.format(new Date());
   const current = annual ? rooms.find((item) => item.endDate < today)
     : rooms.find((item) => item.startDate <= today && today <= item.endDate);
@@ -77,7 +79,7 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
     ?? (terms.length === 1 ? terms[0] : undefined);
   const classes = yearRooms.filter((item) => item.term === term);
   const room = classes.find((item) => item.id === selection.classId)
-    ?? (annual ? classes[0] : teacher ? classes.find((item) => item.homeroom) : undefined);
+    ?? (annual || teacher ? classes[0] : undefined);
   return <PageCard title={title}>
     {catalog.error && <Alert type="error" title={catalog.error} />}
     <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
@@ -100,14 +102,14 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
         <Select<number> id="homeroom-class" style={{ width: "100%" }} placeholder="Chọn lớp"
           disabled={!classes.length} value={room?.id} showSearch optionFilterProp="label"
           onChange={(classId) => select({ yearId, term, classId })}
-          options={classes.map((item) => ({ value: item.id, label: teacher && !annual && item.homeroom
-            ? `${item.name} · Chủ nhiệm` : item.name }))} />
+          options={classes.map((item) => ({ value: item.id, label: item.name }))} />
       </Col>
     </Row>
     {!room && !catalog.loading && !catalog.error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={!rooms.length ? (teacher && annual ? "Bạn chưa được phân công chủ nhiệm lớp học kỳ 2." : "Chưa có lớp trong phạm vi phụ trách")
         : term == null ? "Chọn học kỳ và lớp" : staff && !annual ? "Chọn lớp để xem phân công chủ nhiệm" : "Chọn lớp để xem danh sách học sinh"} />}
-    {room && (annual ? <Tabs key={room.id} destroyOnHidden items={[
+    {room && (subjectsOnly ? <Register key={room.id} room={room} mode="subjects" canEdit={can(actor, "GRADE_WRITE")} assignedOnly />
+      : annual ? <Tabs key={room.id} destroyOnHidden items={[
       { key: "learning", label: "Theo kết quả học tập", children: <AnnualLearning roomId={room.id} /> },
       { key: "decision", label: confirm ? "Xét lên lớp và xác nhận" : "Kết quả xét lên lớp",
         children: <AnnualReview room={room} confirm={confirm} promote={can(actor, "ROSTER_WRITE")} /> },
@@ -144,7 +146,7 @@ function AnnualLearning({ roomId }: { roomId: number }) {
 }
 
 function RoomDesk({ room, teachers, teacher, manage, assignmentOnly, gradeWrite, onChange }: {
-  room: Classroom; teachers: Catalog["teachers"]; teacher: boolean; manage: boolean;
+  room: Classroom; teachers: HomeroomCatalog["teachers"]; teacher: boolean; manage: boolean;
   assignmentOnly: boolean; gradeWrite: boolean; onChange: () => void;
 }) {
   const [assigned, setAssigned] = useState<number | null>(room.teacherId);
@@ -179,13 +181,13 @@ function RoomDesk({ room, teachers, teacher, manage, assignmentOnly, gradeWrite,
   </>;
 }
 
-function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdit: boolean }) {
+function Register({ room, mode, canEdit, assignedOnly = false }: { room: Classroom; mode: Mode; canEdit: boolean; assignedOnly?: boolean }) {
   const today = dayjs(schoolDate.format(new Date()));
   const [day, setDay] = useState(today.isAfter(dayjs(room.endDate), "day") ? dayjs(room.endDate) : today);
   const [selected, setSubject] = useState<number>();
   const [saved, refresh] = useState(0);
   const endpoint = `${path}/${room.id}/${mode}`;
-  const subjectLoad = useCallback(() => read<{ id: number; name: string; writable: boolean }[]>(endpoint), [endpoint]);
+  const subjectLoad = useCallback(() => read<{ id: number; name: string; writable: boolean }[]>(endpoint, { assignedOnly }), [endpoint, assignedOnly]);
   const subjects = useRemote(mode === "subjects" ? subjectLoad : null, "Không tải được danh mục môn");
   const chosen = subjects.value?.find((item) => item.id === selected) ?? subjects.value?.[0];
   const subject = chosen?.id;

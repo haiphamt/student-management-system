@@ -41,6 +41,7 @@ const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
   "/classes": <ClassesPage />,
   "/teaching": <TeachingPage />,
   "/homeroom": <HomeroomPage key="homeroom" />,
+  "/subject-assessments": <HomeroomPage key="subject-assessments" subjectsOnly />,
   "/transcript": <GradeBookPage />,
   "/grade-requests": <GradeRequestsPage />,
   "/summary/subject": <ReportPage key="subject" bySubject />,

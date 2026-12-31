@@ -38,7 +38,7 @@ public class HomeroomController {
     record SubjectGrade(int subjectId, BigDecimal average, String outcome, List<GradeMark> marks) {}
     record GradePupil(int id, String code, String name, List<SubjectGrade> grades) {}
     record ClassGrades(List<GradeSubject> subjects, List<GradePupil> pupils) {}
-    record Catalog(List<Classroom> classes, List<Teacher> teachers) {}
+    record Catalog(List<Classroom> classes, List<Teacher> teachers, Set<Integer> qualitativeClassIds) {}
     record Assignment(Integer teacherId) {}
     record Pupil(int id, String code, String name, String value, String comment) {}
     record Entry(int studentId, String value, String comment) {}
@@ -76,7 +76,16 @@ public class HomeroomController {
                 FROM app_user u JOIN app_role r ON r.id=u.role_id
                 WHERE r.code='TEACHER' AND u.is_active=TRUE ORDER BY u.display_name,u.id
                 """, (rs, n) -> new Teacher(rs.getInt(1), rs.getString(2))) : List.<Teacher>of();
-        return ok(new Catalog(rooms, teachers));
+        var qualitativeClasses = new HashSet<Integer>();
+        if (teacher) db.query("""
+                SELECT DISTINCT a.class_term_id,s.subject_name FROM teaching_assignment a
+                JOIN semester_subject s ON s.id=a.semester_subject_id
+                JOIN class_term c ON c.id=a.class_term_id AND c.semester_id=s.semester_id
+                WHERE a.teacher_user_id=? AND a.is_active=TRUE AND s.is_active=TRUE
+                """, rs -> {
+            if (YearAssessmentController.commentSubject(rs.getString(2))) qualitativeClasses.add(rs.getInt(1));
+        }, actor.id());
+        return ok(new Catalog(rooms, teachers, qualitativeClasses));
     }
 
     @PutMapping("/{classId}/teacher")
@@ -93,11 +102,11 @@ public class HomeroomController {
     }
 
     @GetMapping("/{classId}/subjects")
-    ResponseWrapper<List<Subject>> subjects(@PathVariable int classId) {
+    ResponseWrapper<List<Subject>> subjects(@PathVariable int classId, @RequestParam(defaultValue="false") boolean assignedOnly) {
         var actor = access.require("HOMEROOM_VIEW");
         var room = room(classId, false);
         boolean teacher = Access.TEACHER.equals(actor.role());
-        boolean seeClass = !teacher || Integer.valueOf(actor.id()).equals(room.teacher());
+        boolean seeClass = !teacher || (!assignedOnly && Integer.valueOf(actor.id()).equals(room.teacher()));
         boolean gradeWrite = teacher && actor.permissions().contains("GRADE_WRITE");
         return ok(db.query("""
                 SELECT ss.id,ss.subject_name,EXISTS (SELECT 1 FROM teaching_assignment a WHERE a.class_term_id=?
