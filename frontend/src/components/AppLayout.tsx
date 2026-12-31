@@ -1,5 +1,5 @@
 import { Avatar, Drawer, Dropdown, Layout, Tooltip, type MenuProps } from "antd";
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AppstoreOutlined,
   AuditOutlined,
@@ -29,7 +29,8 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { canOpen, firstPath, roleLabel, type AppPath } from "../auth/access";
+import { can, canOpen, firstPath, roleLabel, type AppPath } from "../auth/access";
+import { prepareCalendar } from "../api/schoolYears";
 import { useSession } from "../auth/context";
 import "./AppLayout.css";
 
@@ -121,6 +122,10 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { actor, end } = useSession();
+  const canPrepare = location.pathname !== "/students" && canOpen(actor, "/students") && can(actor, "SCHOOL_VIEW");
+  useEffect(() => {
+    if (canPrepare && location.pathname === "/students/add") prepareCalendar();
+  }, [canPrepare, location.pathname]);
   const [groups, setGroups] = useState<Record<string, { open: boolean; locationKey: string }>>({});
   const [compactPreference, setCompactPreference] = useState<boolean>();
   const [drawerAt, setDrawerAt] = useState<string>();
@@ -169,7 +174,9 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
   const renderLink = (item: NavigationItem) => (
     <li key={item.path}>
       <Tooltip title={compact ? item.label : null} placement="right" trigger={["hover", "focus"]}>
-        <NavLink className="sms-nav-row" aria-label={item.label} to={item.path} end onClick={closeDrawer}>
+        <NavLink className="sms-nav-row" aria-label={item.label} to={item.path} end onClick={closeDrawer}
+          onMouseEnter={canPrepare && item.path === "/students" ? prepareCalendar : undefined}
+          onFocus={canPrepare && item.path === "/students" ? prepareCalendar : undefined}>
           {item.icon}
           <span className="sms-nav-label">{item.label}</span>
         </NavLink>
