@@ -92,6 +92,7 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
   const pending = semesterText?.status === "OPEN";
   const meta = [semesterText && semesterLabel(semesterText), subjectText, classText ?? scopeName,
     pending && "Tạm tính"].filter(Boolean).join(" · ");
+  const rankingClass = bySubject || classTerm == null ? undefined : rows.find(row => row.classTermId === classTerm && row.total > 0);
   const summary = totalRow(rows, scopeName);
   const withTotal = classTerm == null && rows.length > 0;
   const displayed = withTotal ? [...rows, summary] : rows;
@@ -128,6 +129,7 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
       {report.value && !gradeOnly && !report.value.ready && can(actor, "REPORT_PUBLISH") && <Alert title="Chưa đủ điều kiện phát hành báo cáo" description="Cần có học sinh, môn áp dụng và kết thúc nhập điểm trong phạm vi báo cáo." type="warning" showIcon style={{ marginBottom: 12 }} />}
       {report.value && <Space wrap style={{ marginBottom: 14 }}>
         {!gradeOnly && can(actor, "REPORT_PUBLISH") && <Popconfirm title="Lưu bản báo cáo chính thức?" description={(report.value.rows ?? []).some((row) => row.missing > 0) ? "Bản tổng kết tính 0 ở các cột hoặc môn còn thiếu điểm." : undefined} disabled={!report.value.ready} onConfirm={publish}><Button type="primary" disabled={!report.value.ready} loading={saving}>Phát hành báo cáo</Button></Popconfirm>}
+        {rankingClass && <Button onClick={() => setDetail({ row: rankingClass, filter: "total" })}>Xếp hạng lớp</Button>}
         <Button onClick={() => window.print()}>In báo cáo</Button>
         <ReportExport filename={bySubject ? "Tong_ket_mon" : "Tong_ket_hoc_ky"} caption={meta} disabled={!rows.length}
           sheets={() => [sheet(bySubject ? "BM5.1" : "BM5.2", "Lớp", displayed)]} />
