@@ -81,7 +81,7 @@ Dùng `docker compose down` để dừng và `docker compose up -d` để chạy
 
 | Nhu cầu | Màn hình | Kết quả |
 | --- | --- | --- |
-| Chuyển dữ liệu từ hệ thống cũ | Quản trị → **Nhập dữ liệu tổng hợp** | Liên kết năm học, lớp, môn, học sinh, tài khoản và phân công theo [mẫu Excel](frontend/public/downloads/mau-nhap-du-lieu-qlhs.xlsx). |
+| Chuyển dữ liệu từ hệ thống cũ | Giáo vụ → **Nhập dữ liệu tổng hợp** | Liên kết năm học, lớp, môn, học sinh, tài khoản và phân công theo [mẫu Excel](frontend/public/downloads/mau-nhap-du-lieu-qlhs.xlsx). |
 | Tiếp nhận học sinh mới | Giáo vụ → **Học sinh → Nhập hồ sơ học sinh từ Excel** | Tạo hồ sơ và cấp MSHS. Ngày tiếp nhận phải thuộc học kỳ đang mở. |
 | Xếp học sinh đã có mã vào lớp | Giáo vụ → **Lớp học → Lập danh sách lớp → Xếp nhiều lớp từ Excel** | Xếp theo MSHS cho học kỳ đã chọn. Có thể sao chép danh sách sang học kỳ khác. |
 

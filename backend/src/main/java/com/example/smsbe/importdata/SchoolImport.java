@@ -482,6 +482,8 @@ public class SchoolImport {
                         "Tài khoản đã có với họ tên, vai trò hoặc mã học sinh khác.");
                 return;
             }
+            check(!Access.ADMIN.equals(role),
+                    "Không thể tạo tài khoản Quản trị từ tệp nhập tổng hợp. Hãy tạo tài khoản trong mục Quản lý tài khoản.");
             if (student != null) {
                 check(student.name().equals(name), "Họ tên tài khoản không khớp hồ sơ học sinh.");
                 check(linkedStudents.add(studentRef), "Học sinh đã có tài khoản khác.");

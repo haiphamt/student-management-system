@@ -9,14 +9,13 @@ import { useRemote } from "../components/useRemote";
 const builtIn = new Set(["ADMIN", "TEACHER", "ACADEMIC_STAFF", "STUDENT", "SCHOOL_LEADERSHIP"]);
 const normalize = (name: string) => name.normalize().trim().replace(/\s+/gu, " ").toLowerCase();
 const reservedAdminPermissions = new Set(["USER_MANAGE", "ROLE_MANAGE"]);
-const adminConfigPermissions = new Set(["CONFIG_VIEW", "CONFIG_WRITE"]);
 const teacherPermissions = new Set([
   "SCHOOL_VIEW", "ROSTER_VIEW", "CONFIG_VIEW", "TEACHING_VIEW",
   "GRADE_VIEW", "GRADE_WRITE", "GRADE_LOCK", "GRADE_REQUEST", "HOMEROOM_VIEW",
 ]);
 
 function canChangeGrant(role: string | undefined, permission: string) {
-  if (role === "ADMIN") return adminConfigPermissions.has(permission);
+  if (role === "ADMIN") return false;
   if (role === "STUDENT") return permission === "SELF_VIEW";
   if (role === "TEACHER") return teacherPermissions.has(permission);
   return permission !== "SELF_VIEW" && !reservedAdminPermissions.has(permission);
@@ -34,7 +33,7 @@ export default function RolesPage() {
   const selected = roles.value?.find((item) => item.code === role);
   const adding = role === null;
   const visiblePermissions = selected?.code === "ADMIN"
-    ? permissions.value?.filter(({ code }) => reservedAdminPermissions.has(code) || adminConfigPermissions.has(code))
+    ? permissions.value?.filter(({ code }) => reservedAdminPermissions.has(code))
     : permissions.value;
 
   function choose(code: string | null) {

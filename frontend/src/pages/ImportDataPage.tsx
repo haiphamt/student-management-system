@@ -91,10 +91,10 @@ export default function ImportDataPage({ studentsOnly = false }: { studentsOnly?
     {error && <StatusNotice banner kind="error" title={error} />}
     {result && <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       {result.committed ? <StatusNotice banner kind="success" title={studentsOnly ? `Đã tiếp nhận ${number} học sinh` : `Đã nhập ${number} bản ghi`}
-        detail={studentsOnly
-          ? can(actor, "STUDENT_VIEW") && <Link to="/students" className="sms-notice-link">Xem danh sách học sinh</Link>
-          : <Link to="/admin/accounts" className="sms-notice-link">Quản lý tài khoản</Link>}>
-        {studentsOnly ? "Mã học sinh đã được cấp cho các hồ sơ mới." : "Bạn có thể đặt mật khẩu và kích hoạt các tài khoản mới."}
+        detail={studentsOnly && can(actor, "STUDENT_VIEW")
+          ? <Link to="/students" className="sms-notice-link">Xem danh sách học sinh</Link>
+          : undefined}>
+        {studentsOnly ? "Mã học sinh đã được cấp cho các hồ sơ mới." : "Tài khoản mới cần được quản trị viên đặt mật khẩu trước khi sử dụng."}
       </StatusNotice>
         : result.canImport ? <StatusNotice banner kind="success" title="Tệp hợp lệ"
           detail={canCommit && <Button type="primary" disabled={!!busy} onClick={() => setConfirm(true)}>Xác nhận nhập</Button>}>

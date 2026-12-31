@@ -20,12 +20,6 @@ export const roleLabel: Partial<Record<Role, string>> = {
 export const adminAccess = {
   "/admin/accounts": "USER_MANAGE",
   "/admin/roles": "ROLE_MANAGE",
-  "/admin/import-data": "USER_MANAGE",
-  "/admin/config/student-rules": "CONFIG_VIEW",
-  "/admin/config/class-rules": "CONFIG_VIEW",
-  "/admin/config/subject-rules": "CONFIG_VIEW",
-  "/admin/config/score-types": "CONFIG_VIEW",
-  "/admin/config/pass-score": "CONFIG_VIEW",
 } as const;
 
 const access = {
@@ -35,6 +29,7 @@ const access = {
   "/students/search": "STUDENT_VIEW",
   "/students/edit": "STUDENT_WRITE",
   "/school-years": "SCHOOL_VIEW",
+  "/import-data": "SCHOOL_WRITE",
   "/classes": "SCHOOL_VIEW",
   "/class-list": "ROSTER_VIEW",
   "/teaching": "TEACHING_VIEW",

@@ -33,13 +33,13 @@ public class SchoolImportController {
 
     @PostMapping(value = "/import-data/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseWrapper<SchoolImport.Result> preview(@RequestPart MultipartFile file) {
-        requireAdmin();
+        requireAcademicStaff();
         return perform(file, false, false);
     }
 
     @PostMapping(value = "/import-data/commit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseWrapper<SchoolImport.Result> commit(@RequestPart MultipartFile file) {
-        requireAdmin();
+        requireAcademicStaff();
         return perform(file, true, false);
     }
 
@@ -63,8 +63,8 @@ public class SchoolImportController {
         return perform(file, true, true);
     }
 
-    private void requireAdmin() {
-        if (!Access.ADMIN.equals(access.require("USER_MANAGE").role())) throw Access.forbidden();
+    private void requireAcademicStaff() {
+        if (!Access.ACADEMIC_STAFF.equals(access.require("SCHOOL_WRITE").role())) throw Access.forbidden();
     }
 
     private void requireAdmissionStaff() {

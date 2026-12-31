@@ -36,6 +36,7 @@ const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
   "/students/search": <SearchStudentPage />,
   "/students/edit": <EditStudentPage />,
   "/school-years": <SchoolYearPage />,
+  "/import-data": <ImportDataPage />,
   "/class-list": <ClassListPage />,
   "/classes": <ClassesPage />,
   "/teaching": <TeachingPage />,
@@ -59,18 +60,11 @@ const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
 const adminScreens: Record<AdminPath, ReactNode> = {
   "/admin/accounts": <AccountsPage />,
   "/admin/roles": <RolesPage />,
-  "/admin/import-data": <ImportDataPage />,
-  "/admin/config/student-rules": <StudentRulesPage />,
-  "/admin/config/class-rules": <ClassRulesPage />,
-  "/admin/config/subject-rules": <SubjectRulesPage />,
-  "/admin/config/score-types": <ScoreTypesPage />,
-  "/admin/config/pass-score": <PassScorePage />,
 };
 
 const previousAdminRoutes = {
   "/accounts": "/admin/accounts",
   "/roles": "/admin/roles",
-  "/import-data": "/admin/import-data",
 } as const satisfies Record<string, AdminPath>;
 
 function HomePage() {

@@ -16,7 +16,7 @@ import static org.mockito.Mockito.when;
 
 class AccessTest {
     @Test
-    void adminKeepsSystemPermissionsEvenIfLegacyAcademicGrantsArePresent() {
+    void adminKeepsOnlySystemPermissionsEvenIfLegacyAcademicGrantsArePresent() {
         JdbcTemplate db = mock(JdbcTemplate.class);
         when(db.queryForList(anyString(), eq(String.class), eq(1)))
                 .thenReturn(List.of("USER_MANAGE", "ROLE_MANAGE", "CONFIG_VIEW", "CONFIG_WRITE",
@@ -24,8 +24,10 @@ class AccessTest {
         var credentials = new Access.Credentials(
                 new Access.Actor(1, "admin", "Quản trị", Access.ADMIN, null, Set.of()), 1, "unused", false);
 
-        assertEquals(Set.of("USER_MANAGE", "ROLE_MANAGE", "CONFIG_VIEW", "CONFIG_WRITE"),
+        assertEquals(Set.of("USER_MANAGE", "ROLE_MANAGE"),
                 new Access(db).permissions(credentials).permissions());
+        assertFalse(Access.canGrant(Access.ADMIN, "CONFIG_VIEW"));
+        assertFalse(Access.canGrant(Access.ADMIN, "CONFIG_WRITE"));
         assertFalse(Access.canGrant(Access.ADMIN, "SCHOOL_WRITE"));
         assertFalse(Access.canGrant(Access.ADMIN, "GRADE_APPROVE"));
     }

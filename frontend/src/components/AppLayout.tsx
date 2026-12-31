@@ -63,6 +63,7 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
     ],
   },
   { icon: <CalendarOutlined aria-hidden="true" />, label: "Quản lý năm học", path: "/school-years" },
+  { icon: <UploadOutlined aria-hidden="true" />, label: "Nhập dữ liệu tổng hợp", path: "/import-data" },
   {
     id: "classes", icon: <ReadOutlined aria-hidden="true" />, label: "Lớp học",
     items: [
@@ -105,17 +106,6 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
 const adminNavigation: (NavigationItem | NavigationGroup)[] = [
   { icon: <UserOutlined aria-hidden="true" />, label: "Tài khoản", path: "/admin/accounts" },
   { icon: <SafetyCertificateOutlined aria-hidden="true" />, label: "Quyền theo vai trò", path: "/admin/roles" },
-  { icon: <UploadOutlined aria-hidden="true" />, label: "Nhập dữ liệu tổng hợp", path: "/admin/import-data" },
-  {
-    id: "admin-settings", icon: <SettingOutlined aria-hidden="true" />, label: "Cấu hình quy định",
-    items: [
-      { icon: <IdcardOutlined aria-hidden="true" />, label: "Quy định học sinh", path: "/admin/config/student-rules" },
-      { icon: <AppstoreOutlined aria-hidden="true" />, label: "Quy định lớp", path: "/admin/config/class-rules" },
-      { icon: <FileOutlined aria-hidden="true" />, label: "Quy định môn", path: "/admin/config/subject-rules" },
-      { icon: <FileTextOutlined aria-hidden="true" />, label: "Loại kiểm tra", path: "/admin/config/score-types" },
-      { icon: <CheckCircleOutlined aria-hidden="true" />, label: "Điểm đạt", path: "/admin/config/pass-score" },
-    ],
-  },
 ];
 
 export default function AppLayout({ admin = false }: { admin?: boolean }) {

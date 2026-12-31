@@ -17,7 +17,7 @@ public class Access {
     public static final String TEACHER = "TEACHER";
     public static final String STUDENT = "STUDENT";
     public static final String UNCONFIGURED_PASSWORD = "!UNCONFIGURED";
-    private static final Set<String> ADMIN_PERMISSIONS = Set.of("USER_MANAGE", "ROLE_MANAGE", "CONFIG_VIEW", "CONFIG_WRITE");
+    private static final Set<String> ADMIN_PERMISSIONS = Set.of("USER_MANAGE", "ROLE_MANAGE");
     private static final Set<String> TEACHER_PERMISSIONS = Set.of("SCHOOL_VIEW", "ROSTER_VIEW", "CONFIG_VIEW",
             "TEACHING_VIEW", "GRADE_VIEW", "GRADE_WRITE", "GRADE_LOCK", "GRADE_REQUEST", "HOMEROOM_VIEW");
 
