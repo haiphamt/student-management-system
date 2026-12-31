@@ -94,7 +94,6 @@ export default function AccountsPage() {
     <Table<Account> rowKey="id" size="small" loading={accounts.loading} dataSource={accounts.value ?? []} scroll={{ x: "max-content" }} columns={[
       { title: "Tên đăng nhập", dataIndex: "username" }, { title: "Họ và tên", dataIndex: "displayName" },
       { title: "Vai trò", render: (_, account) => roles.value?.find(({ code }) => code === account.role)?.name ?? roleLabel[account.role] ?? account.role },
-      { title: "Mã học sinh", render: (_, account) => account.studentId == null ? "–" : displayStudentCode({ id: account.studentId, studentCode: account.studentCode }) },
       { title: "Trạng thái", render: (_, account) => <Tag color={account.active ? "green" : "default"}>{account.active ? "Đang hoạt động" : "Đã khóa"}</Tag> },
       { title: "Hành động", render: (_, account) => <Button type="link" disabled={!roles.value} onClick={() => open(account)}>Chỉnh sửa</Button> },
     ]} />

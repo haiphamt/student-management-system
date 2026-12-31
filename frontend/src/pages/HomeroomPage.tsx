@@ -293,7 +293,9 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
         || result.rows.some((row) => row.missing.length || row.result === "REVIEW")} onClick={() => void submit()}>Xác nhận kết quả</Button>
       {!result.closed && <span>Chỉ xác nhận sau khi đóng hai học kỳ.</span>}
     </Space>}
-    <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={result?.rows ?? []} scroll={{ x: "max-content" }} />
+    <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={result?.rows ?? []} scroll={{ x: "max-content" }}
+      locale={{ emptyText: review.loading ? "Đang tải…" : review.error ? "Chưa tải được kết quả"
+        : `Lớp ${room.name} chưa có danh sách học sinh học kỳ 2 để xét lên lớp.` }} />
     {edited && result && <AnnualDecisionDialog
       {...(result.confirmed ? { mode: "correction", revision: result.revisions[edited.id] }
         : { mode: "individual", subjects: result.subjects, marked: result.exemptions[edited.id] ?? [], plan: result.individual[edited.id] })}
