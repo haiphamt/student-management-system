@@ -378,7 +378,7 @@ public class AcademicReports {
         return studentScore(applicable,marks,scale,bySubject,ended);
     }
 
-    private static ClassMarks classMarks(JdbcTemplate db, int roomId, LocalDateTime asOf) {
+    static ClassMarks classMarks(JdbcTemplate db, int roomId, LocalDateTime asOf) {
         Map<Integer,String> roster=new LinkedHashMap<>();
         Map<Integer,Set<Integer>> exemptions=new LinkedHashMap<>();
         db.query("""

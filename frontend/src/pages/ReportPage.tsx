@@ -149,11 +149,9 @@ export default function ReportPage({ bySubject }: { bySubject: boolean }) {
     </Space>}
     {(overview ? totals : rows).some(r => r.exempt) && <p>Tỷ lệ đạt tính trên sĩ số sau khi trừ học sinh được miễn.</p>}
     {overview ? <div className="report-print">
-      {all.value && <p><strong>{meta}</strong> · Ngày dữ liệu: {dayjs(all.value.asOf).format("DD/MM/YYYY")}</p>}
       <Table<(typeof totals)[number]> rowKey="subjectId" columns={overviewColumns} loading={all.loading} dataSource={totals}
         pagination={false} size="small" scroll={{ x: "max-content" }} locale={{ emptyText: "Chưa có môn học" }} />
     </div> : complete ? <div className="report-print">
-      {report.value && <p><strong>{meta}</strong> · Ngày dữ liệu: {dayjs(report.value.asOf).format("DD/MM/YYYY")}</p>}
       <Table<ReportRow> rowKey="classTermId" loading={report.loading} dataSource={displayed} rowClassName={row => row === summary ? "report-total" : ""} columns={reportColumns(displayed, (row, filter) => setDetail({ row, filter }))} size="small" scroll={{ x: "max-content" }} pagination={false} />
       {rows.some((row) => row.missing > 0) && <p>Điểm còn thiếu được tính là 0. Học sinh thiếu điểm vẫn được tính vào nhóm đạt hoặc chưa đạt.</p>}
     </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={bySubject ? "Chọn học kỳ và môn để xem báo cáo" : "Chọn học kỳ để xem báo cáo"} />}

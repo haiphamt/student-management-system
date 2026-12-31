@@ -8,12 +8,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 import static com.example.smsbe.workflow.AcademicWorkflow.bad;
@@ -30,6 +33,11 @@ public class HomeroomController {
                      LocalDate startDate, LocalDate endDate, boolean homeroom) {}
     record Teacher(int id, String name) {}
     record Subject(int id, String name, boolean writable) {}
+    record GradeSubject(int id, String name, boolean qualitative) {}
+    record GradeMark(String label, BigDecimal score, boolean finalized) {}
+    record SubjectGrade(int subjectId, BigDecimal average, String outcome, List<GradeMark> marks) {}
+    record GradePupil(int id, String code, String name, List<SubjectGrade> grades) {}
+    record ClassGrades(List<GradeSubject> subjects, List<GradePupil> pupils) {}
     record Catalog(List<Classroom> classes, List<Teacher> teachers) {}
     record Assignment(Integer teacherId) {}
     record Pupil(int id, String code, String name, String value, String comment) {}
@@ -108,6 +116,58 @@ public class HomeroomController {
         var room = room(classId, false);
         homeroomActor(room, false);
         return ok(attendanceRows(room, date));
+    }
+
+    @GetMapping("/{classId}/grades")
+    @Transactional(readOnly = true)
+    ResponseWrapper<ClassGrades> grades(@PathVariable int classId) {
+        var actor = access.require("HOMEROOM_VIEW");
+        var room = room(classId, false);
+        if (!Access.TEACHER.equals(actor.role()) || !Integer.valueOf(actor.id()).equals(room.teacher())) {
+            throw Access.forbidden();
+        }
+        var semester = workflow.semester(room.semesterId(), false);
+        var subjects = db.query("""
+                SELECT id,subject_name FROM semester_subject WHERE semester_id=? AND is_active=TRUE
+                ORDER BY subject_name,id
+                """, (rs, n) -> new GradeSubject(rs.getInt(1), rs.getString(2),
+                YearAssessmentController.commentSubject(rs.getString(2))), room.semesterId());
+        if ("PLANNED".equals(semester.status())) return ok(new ClassGrades(subjects, List.of()));
+
+        var at = AcademicReports.asOf(semester, LocalDateTime.now(SCHOOL_ZONE));
+        var roster = AcademicReports.classMarks(db, classId, at);
+        var outcomes = new HashMap<Integer, Map<Integer, String>>();
+        db.query("""
+                SELECT DISTINCT a.student_id,a.semester_subject_id,a.outcome
+                FROM student_subject_assessment a
+                JOIN semester_subject s ON s.id=a.semester_subject_id
+                JOIN class_detail d ON d.student_id=a.student_id
+                WHERE s.semester_id=? AND s.is_active=TRUE
+                  AND d.class_term_id=? AND d.valid_from<=? AND (d.valid_to IS NULL OR d.valid_to>?)
+                """, rs -> {
+            outcomes.computeIfAbsent(rs.getInt(1), ignored -> new HashMap<>())
+                    .put(rs.getInt(2), rs.getString(3));
+        }, room.semesterId(), classId, at, at);
+        boolean entryClosed = AcademicWorkflow.entryClosed(semester);
+        var pupils = roster.names().entrySet().stream().map(pupil -> {
+            int id = pupil.getKey();
+            var ratings = outcomes.getOrDefault(id, Map.of());
+            var marks = roster.marks().getOrDefault(id, Map.of());
+            var grades = subjects.stream().map(subject -> {
+                String outcome = ratings.get(subject.id());
+                if (subject.qualitative() || "EXEMPT".equals(outcome)) {
+                    return new SubjectGrade(subject.id(), null, outcome, List.of());
+                }
+                var columns = marks.getOrDefault(subject.id(), List.of());
+                var result = AcademicReports.studentScore(List.of(new AcademicReports.Subject(subject.id(), BigDecimal.ONE)),
+                        marks, semester.scale(), true, entryClosed);
+                return new SubjectGrade(subject.id(), result.missing() ? null : result.score(), null,
+                        columns.stream().map(mark -> new GradeMark(mark.label(), mark.score(),
+                                mark.locked() || entryClosed)).toList());
+            }).toList();
+            return new GradePupil(id, StudentCode.display(id), pupil.getValue(), grades);
+        }).toList();
+        return ok(new ClassGrades(subjects, pupils));
     }
 
     @PutMapping("/{classId}/attendance")

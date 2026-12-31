@@ -70,9 +70,9 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
       { icon: <AppstoreOutlined aria-hidden="true" />, label: "Danh sách lớp", path: "/classes" },
       { icon: <OrderedListOutlined aria-hidden="true" />, label: "Lập danh sách lớp", path: "/class-list" },
       { icon: <SolutionOutlined aria-hidden="true" />, label: "Phân công giảng dạy", path: "/teaching" },
-      { icon: <TeamOutlined aria-hidden="true" />, label: "Công tác chủ nhiệm", path: "/homeroom" },
     ],
   },
+  { icon: <TeamOutlined aria-hidden="true" />, label: "Công tác chủ nhiệm", path: "/homeroom" },
   {
     id: "grades", icon: <ProfileOutlined aria-hidden="true" />, label: "Điểm số",
     items: [
@@ -178,11 +178,14 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
     <nav id="sms-navigation" className="sms-menu" aria-label={navLabel}>
       <ul className="sms-menu-list">
         {(admin ? adminNavigation : navigation).map((entry) => {
-          if ("path" in entry) return canOpen(actor, entry.path) ? renderLink(entry) : null;
+          if ("path" in entry) {
+            if (!canOpen(actor, entry.path)) return null;
+            return renderLink(entry.path === "/homeroom" && actor.role === "ACADEMIC_STAFF"
+              ? { ...entry, label: "Phân công chủ nhiệm" } : entry);
+          }
 
           const items = entry.items.filter((item) => canOpen(actor, item.path)).map((item) => {
             if (actor.role !== "ACADEMIC_STAFF") return item;
-            if (item.path === "/homeroom") return { ...item, label: "Phân công chủ nhiệm" };
             if (item.path === "/summary/year-assessment") return { ...item, label: "Kết quả xét cuối năm" };
             return item;
           });

@@ -61,4 +61,12 @@ class HomeroomAccessTest {
         as(Access.TEACHER, 7, "HOMEROOM_VIEW");
         controller.conduct(1);
     }
+
+    @Test void classGradeBoardRequiresHomeroomAssignment() {
+        as(Access.TEACHER, 8, "HOMEROOM_VIEW", "GRADE_VIEW");
+        forbidden(() -> controller.grades(1));
+        as(Access.ACADEMIC_STAFF, 7, "HOMEROOM_VIEW", "GRADE_VIEW");
+        forbidden(() -> controller.grades(1));
+        verifyNoInteractions(db);
+    }
 }

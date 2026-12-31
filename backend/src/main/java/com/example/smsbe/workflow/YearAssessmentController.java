@@ -48,7 +48,7 @@ public class YearAssessmentController {
     record Correction(Integer revision, String reason, Judgment judgment) {}
     record Change(int revision, Instant at, String by, String reason, Decision before, Decision after) {}
     record AcademicRow(int id, String code, String name, Level learning, String award, List<String> missing) {}
-    record AcademicReview(List<AcademicRow> rows, boolean closed) {}
+    record AcademicReview(List<AcademicRow> rows, boolean closed, boolean confirmed) {}
     private record Saved(Decision decision, Instant at, int revision) {}
 
     private final JdbcTemplate db;
@@ -86,7 +86,7 @@ public class YearAssessmentController {
         var assessed = assessment(room, true);
         var rows = assessed.rows().stream().map(row ->
                 new AcademicRow(row.id(), row.code(), row.name(), row.learning(), row.award(), row.missing())).toList();
-        return ok(new AcademicReview(rows, assessed.closed()));
+        return ok(new AcademicReview(rows, assessed.closed(), assessed.confirmed()));
     }
 
     private static void requireReview(Access.Actor actor, HomeroomController.Room room) {
@@ -295,7 +295,7 @@ public class YearAssessmentController {
     }
 
     private Assessment assessment(HomeroomController.Room room, boolean academicOnly) {
-        var saved = academicOnly ? List.<Saved>of() : db.query("""
+        var saved = db.query("""
                 SELECT result,confirmed_at,revision FROM year_assessment_decision WHERE class_term_id=? ORDER BY student_id
                 """, this::saved,room.id());
         var individual = new HashMap<Integer,IndividualReview>();

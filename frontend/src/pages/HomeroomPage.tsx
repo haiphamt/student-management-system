@@ -10,6 +10,7 @@ import StatusNotice from "../components/StatusNotice";
 import { useRemote } from "../components/useRemote";
 import PromotionDialog from "./PromotionDialog";
 import AnnualDecisionDialog, { type AnnualSubject, type IndividualReview } from "./AnnualDecisionDialog";
+import HomeroomGrades from "./HomeroomGrades";
 import { awards, levels, results, schoolDateTime } from "./school/annualDecisionLabels";
 
 interface Classroom {
@@ -118,12 +119,12 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
 }
 
 function AnnualLearning({ roomId }: { roomId: number }) {
-  const load = useCallback(() => read<{ rows: AcademicRow[]; closed: boolean }>(`${path}/${roomId}/year-assessment/learning`), [roomId]);
+  const load = useCallback(() => read<{ rows: AcademicRow[]; closed: boolean; confirmed: boolean }>(`${path}/${roomId}/year-assessment/learning`), [roomId]);
   const review = useRemote(load, "Không tải được kết quả học tập cả năm");
   const rows = review.value?.rows ?? [];
   const columns: ColumnsType<AcademicRow> = [...perPupil,
     { title: "Kết quả học tập", dataIndex: "learning", render: (level: AcademicRow["learning"]) => level ? levels[level] : "Chờ kết quả" },
-    { title: "Danh hiệu theo học tập", dataIndex: "award", render: (award: AcademicRow["award"]) => award ? awards[award] : "–" },
+    { title: review.value?.confirmed ? "Danh hiệu" : "Danh hiệu dự kiến theo học tập", dataIndex: "award", render: (award: AcademicRow["award"]) => award ? awards[award] : "–" },
     { title: "Môn cần bổ sung", render: (_, row) => row.missing.join(", ") || "–" },
   ];
   return <>
@@ -131,8 +132,11 @@ function AnnualLearning({ roomId }: { roomId: number }) {
     {review.value && !review.value.closed && <p>Kết quả dự kiến. Năm học chưa kết thúc.</p>}
     {rows.length > 0 && <Space wrap size={16} style={{ marginBottom: 12 }}>
       <span>Đủ kết quả <strong>{rows.filter((row) => row.learning != null).length}/{rows.length}</strong></span>
-      <span>Xuất sắc <strong>{rows.filter((row) => row.award === "EXCELLENT").length}</strong></span>
-      <span>Giỏi <strong>{rows.filter((row) => row.award === "GOOD").length}</strong></span>
+      {Object.entries(levels).map(([key, label]) =>
+        <span key={key}>{label} <strong>{rows.filter((row) => row.learning === key).length}</strong></span>)}
+      <span>{review.value?.confirmed ? "Danh hiệu" : "Dự kiến theo học tập"} <strong>
+        {rows.filter((row) => row.award === "EXCELLENT").length} Xuất sắc, {rows.filter((row) => row.award === "GOOD").length} Giỏi
+      </strong></span>
     </Space>}
     <Table rowKey="id" size="small" columns={columns} loading={review.loading} dataSource={rows} scroll={{ x: 650 }}
       locale={{ emptyText: "Chưa có học sinh để tổng hợp" }} />
@@ -164,12 +168,14 @@ function RoomDesk({ room, teachers, teacher, manage, assignmentOnly, gradeWrite,
           options={teachers.map((item) => ({ value: item.id, label: item.name }))} /></Col>
       <Col><Button onClick={() => void assign()} loading={saving} disabled={assigned === room.teacherId}>Lưu phân công</Button></Col>
     </Row> : <p>Giáo viên chủ nhiệm: {room.teacherName ?? "Chưa phân công"}</p>}
-    {!assignmentOnly && <Tabs destroyOnHidden items={([
-      ...(room.homeroom ? ["attendance", "conduct"] : []), "subjects",
-    ] as Mode[]).map((mode) => ({ key: mode, label: modes[mode].label,
-      children: <Register key={mode} room={room} mode={mode}
-        canEdit={teacher && (mode === "subjects" ? gradeWrite : room.homeroom)} />,
-    }))} />}
+    {!assignmentOnly && <Tabs destroyOnHidden items={[
+      ...(teacher && room.homeroom ? [{ key: "grades", label: "Bảng điểm lớp", children: <HomeroomGrades classId={room.id} /> }] : []),
+      ...((room.homeroom ? ["attendance", "conduct", "subjects"] : ["subjects"]) as Mode[]).map((mode) => ({
+        key: mode, label: modes[mode].label,
+        children: <Register room={room} mode={mode}
+          canEdit={teacher && (mode === "subjects" ? gradeWrite : room.homeroom)} />,
+      })),
+    ]} />}
   </>;
 }
 
