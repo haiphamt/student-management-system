@@ -3,6 +3,9 @@ import { getToken, clearToken } from "../auth/storage";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || "/";
 
+// Password authentication must not send or invalidate a previous session.
+export const publicClient = axios.create({ baseURL, timeout: 15_000 });
+
 const client = axios.create({
   baseURL,
 });
@@ -20,7 +23,8 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const token = getToken();
+    if (error.response?.status === 401 && token && error.config?.headers.Authorization === `Bearer ${token}`) {
       clearToken();
       if (window.location.pathname !== "/auth/login") {
         window.location.assign("/auth/login");

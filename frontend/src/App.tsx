@@ -3,7 +3,6 @@ import { Button, Result } from "antd";
 import type { ReactNode } from "react";
 import { firstPath, type AdminPath, type AppPath } from "./auth/access";
 import { useSession } from "./auth/context";
-import LoginPage from "./pages/LoginPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AppLayout from "./components/AppLayout";
 import AddStudentPage from "./pages/students/AddStudentPage";
@@ -85,7 +84,6 @@ function HomePage() {
 export default function App() {
   return (
     <Routes>
-      <Route path="/auth/login" element={<LoginPage />} />
       <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
       <Route
         path="/admin"

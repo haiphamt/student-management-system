@@ -1,8 +1,9 @@
 import { Alert, Button, Form, Input, message } from "antd";
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
-import { useState } from "react";
+import axios from "axios";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { changeInitialPassword, login, type LoginRequest, type TokenResponse } from "../api/auth";
+import { changeInitialPassword, login, warmUpLogin, type LoginRequest, type TokenResponse } from "../api/auth";
 import { problem } from "../api/requests";
 import { useSession } from "../auth/context";
 
@@ -12,12 +13,33 @@ interface InitialPasswordFields {
   confirmation: string;
 }
 
-export default function LoginPage() {
+function loginError(error: unknown) {
+  if (axios.isAxiosError(error)) {
+    if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+      return "Máy chủ chưa phản hồi sau 15 giây. Bạn có thể đăng nhập lại.";
+    }
+    if (!error.response) return "Không kết nối được với máy chủ. Kiểm tra mạng rồi thử lại.";
+    if (error.response.status === 401) return "Tên đăng nhập hoặc mật khẩu không đúng.";
+    if (error.response.status >= 500) return "Máy chủ đang gặp sự cố. Vui lòng thử lại sau.";
+  }
+  return problem(error, "Chưa đăng nhập được. Vui lòng thử lại.");
+}
+
+export default function LoginPage({ prepareApp }: { prepareApp: () => Promise<unknown> }) {
   const navigate = useNavigate();
   const { start, end } = useSession();
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [error, setError] = useState<string>();
   const [pendingUsername, setPendingUsername] = useState<string>();
   const [messageApi, contextHolder] = message.useMessage();
+
+  useEffect(() => {
+    const timer = window.setTimeout(warmUpLogin, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const preload = () => { void prepareApp().catch(() => {}); };
 
   const openSession = ({ token, user }: TokenResponse, success: string) => {
     start(token, user);
@@ -26,7 +48,11 @@ export default function LoginPage() {
   };
 
   const onFinish = async (values: LoginRequest) => {
+    if (loading) return;
+    setError(undefined);
     setLoading(true);
+    const timer = window.setTimeout(() => setSlow(true), 3000);
+    preload();
     try {
       const session = await login(values);
       if (session.mustChangePassword) {
@@ -36,8 +62,10 @@ export default function LoginPage() {
         openSession(session, "Đăng nhập thành công");
       }
     } catch (err: unknown) {
-      messageApi.error(problem(err, "Tên đăng nhập hoặc mật khẩu không đúng"));
+      setError(loginError(err));
     } finally {
+      window.clearTimeout(timer);
+      setSlow(false);
       setLoading(false);
     }
   };
@@ -49,7 +77,9 @@ export default function LoginPage() {
       const session = await changeInitialPassword({ username: pendingUsername, password, newPassword });
       openSession(session, "Đã đổi mật khẩu");
     } catch (err: unknown) {
-      messageApi.error(problem(err, "Không đổi được mật khẩu"));
+      messageApi.error(axios.isAxiosError(err) && !err.response
+        ? "Chưa xác nhận được kết quả. Hãy quay lại đăng nhập bằng mật khẩu mới."
+        : problem(err, "Không đổi được mật khẩu"));
     } finally {
       setLoading(false);
     }
@@ -117,6 +147,8 @@ export default function LoginPage() {
           layout="vertical"
           requiredMark={false}
           onFinish={onFinish}
+          onFocus={preload}
+          disabled={loading}
           autoComplete="off"
         >
           <Form.Item
@@ -149,6 +181,8 @@ export default function LoginPage() {
               Đăng nhập
             </Button>
           </Form.Item>
+          {slow && <div role="status">Đang chờ máy chủ phản hồi…</div>}
+          {error && <Alert role="alert" type="error" showIcon title={error} />}
         </Form>}
       </div>
     </main>
