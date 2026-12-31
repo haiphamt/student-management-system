@@ -36,6 +36,7 @@ export default function StudentBatchAccountsPage({ onBack, onIssued }: { onBack:
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewStudentBatch>>>();
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [search, setSearch] = useState("");
+  const [eligibleOnly, setEligibleOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<"preview" | "template" | "issue">();
@@ -53,12 +54,13 @@ export default function StudentBatchAccountsPage({ onBack, onIssued }: { onBack:
   const termLabel = semesters.find((item) => item.id === semester)?.term;
   const yearLabel = options.value?.years.find((item) => item.id === year)?.year;
   const query = searchKey(search.trim());
-  const visibleRows = preview?.rows.filter((row) => searchKey(`${row.code ?? ""} ${row.name}`).includes(query)) ?? [];
+  const visibleRows = preview?.rows.filter((row) => (!eligibleOnly || isEligible(row)) && searchKey(`${row.code ?? ""} ${row.name}`).includes(query)) ?? [];
 
   function clearPreview() {
     setPreview(undefined);
     setSelectedKeys([]);
     setSearch("");
+    setEligibleOnly(false);
     setPage(1);
     setError(undefined);
     setResult(undefined);
@@ -192,12 +194,15 @@ export default function StudentBatchAccountsPage({ onBack, onIssued }: { onBack:
       {preview && <>
         <Space orientation="vertical" size="small" style={{ width: "100%" }}>
           <Typography.Text aria-live="polite">
-            {preview.rows.length} học sinh · {eligible.length} đủ điều kiện · <strong>{selected.length} đã chọn</strong>
+            {preview.rows.length} học sinh · {eligible.length} đủ điều kiện · {preview.rows.length - eligible.length} bỏ qua · <strong>{selected.length} đã chọn</strong>
           </Typography.Text>
           <Space wrap>
             <Button disabled={!!busy || !eligible.length || selected.length === eligible.length}
               onClick={() => setSelectedKeys(eligible.map(rowKey))}>Chọn tất cả đủ điều kiện</Button>
             <Button disabled={!!busy || !selected.length} onClick={() => setSelectedKeys([])}>Bỏ chọn tất cả</Button>
+            <Button disabled={!!busy || !eligible.length} onClick={() => { setEligibleOnly(!eligibleOnly); setPage(1); }}>
+              {eligibleOnly ? "Hiện tất cả" : "Chỉ hiện đủ điều kiện"}
+            </Button>
             <Input prefix={<SearchOutlined aria-hidden="true" />} aria-label="Tìm theo mã hoặc tên học sinh"
               placeholder="Tìm theo mã hoặc tên" allowClear value={search} disabled={!!busy}
               onChange={(event) => { setSearch(event.currentTarget.value); setPage(1); }} />

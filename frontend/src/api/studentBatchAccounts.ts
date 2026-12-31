@@ -39,7 +39,7 @@ export function previewStudentBatchExcel(semesterId: number, file: File) {
   return create<StudentBatchPreview>(`${root}/excel?semesterId=${semesterId}`, form);
 }
 
-async function workbookError(error: unknown, fallback: string) {
+export async function workbookError(error: unknown, fallback: string) {
   if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
     try {
       const body = JSON.parse(await error.response.data.text()) as { message?: string; detail?: string } | null;
@@ -60,9 +60,13 @@ export async function downloadStudentBatchTemplate() {
   }
 }
 
-export async function issueStudentBatch(semesterId: number, students: Pick<StudentBatchRow, "studentId" | "classTermId">[]) {
+export function issueStudentBatch(semesterId: number, students: Pick<StudentBatchRow, "studentId" | "classTermId">[]) {
+  return issueAccounts(root, { semesterId, students });
+}
+
+export async function issueAccounts(endpoint: string, batch: unknown) {
   try {
-    const { data, headers } = await client.post<Blob>(`${root}/issue`, { semesterId, students }, { responseType: "blob" });
+    const { data, headers } = await client.post<Blob>(`${endpoint}/issue`, batch, { responseType: "blob" });
     return {
       file: data,
       created: Number(headers["x-created"] ?? 0),

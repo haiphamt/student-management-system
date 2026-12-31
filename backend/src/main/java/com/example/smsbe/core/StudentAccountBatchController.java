@@ -1,53 +1,35 @@
 package com.example.smsbe.core;
 
 import com.example.smsbe.access.Access;
+import com.example.smsbe.core.BatchIssuance.TemporaryPassword;
 import com.example.smsbe.access.AccountUsername;
 import com.example.smsbe.importdata.StudentAccountWorkbook;
 import com.example.smsbe.importdata.StudentAccountWorkbook.Credential;
 import com.example.smsbe.importdata.StudentAccountWorkbook.RosterStudent;
 import com.example.smsbe.importdata.StudentAccountWorkbook.RowIssue;
 import com.example.smsbe.response.ResponseWrapper;
-import jakarta.annotation.PreDestroy;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.CacheControl;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.example.smsbe.core.Api.*;
 
 @RestController
 @RequestMapping("/v1/accounts/student-batch")
 public class StudentAccountBatchController {
-    private static final MediaType XLSX = MediaType.parseMediaType(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     record Year(int id, String year, boolean current) {}
     record Semester(int id, int schoolYearId, int term, String status) {}
     record SchoolClass(int id, int semesterId, int grade, String name) {}
@@ -75,33 +57,20 @@ public class StudentAccountBatchController {
     record Selection(int studentId, int classTermId) {}
     record Batch(int semesterId, List<Selection> students) {}
     private record WorkbookTerm(String year, int term) {}
-    private record TemporaryPassword(String value, String hash) {}
 
     private final JdbcTemplate db;
     private final NamedParameterJdbcTemplate namedDb;
-    private final Access access;
-    private final PasswordEncoder encoder;
-    private final TransactionTemplate issuanceTransaction;
-    private final ExecutorService passwordWorkers = Executors.newFixedThreadPool(4);
+    private final BatchIssuance issuance;
 
-    public StudentAccountBatchController(JdbcTemplate db, Access access, PasswordEncoder encoder,
-                                         PlatformTransactionManager transactionManager) {
+    public StudentAccountBatchController(JdbcTemplate db, BatchIssuance issuance) {
         this.db = db;
         this.namedDb = new NamedParameterJdbcTemplate(db);
-        this.access = access;
-        this.encoder = encoder;
-        this.issuanceTransaction = new TransactionTemplate(transactionManager);
-        issuanceTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-    }
-
-    @PreDestroy
-    void stopPasswordWorkers() {
-        passwordWorkers.shutdown();
+        this.issuance = issuance;
     }
 
     @GetMapping("/options")
     ResponseWrapper<Options> options() {
-        requireAdmin();
+        issuance.requireAdmin();
         return data(new Options(
                 db.query("SELECT id,year,is_current FROM school_year ORDER BY year DESC",
                         (r, n) -> new Year(r.getInt(1), r.getString(2), r.getBoolean(3))),
@@ -140,13 +109,13 @@ public class StudentAccountBatchController {
 
     @GetMapping("/template")
     ResponseEntity<byte[]> template() {
-        requireAdmin();
-        return workbook("Mau_cap_tai_khoan_hoc_sinh.xlsx").body(StudentAccountWorkbook.template());
+        issuance.requireAdmin();
+        return BatchIssuance.workbook("Mau_cap_tai_khoan_hoc_sinh.xlsx").body(StudentAccountWorkbook.template());
     }
 
     @PostMapping("/issue")
     ResponseEntity<byte[]> issue(@RequestBody Batch batch) {
-        requireAdmin();
+        issuance.requireAdmin();
         if (batch.students() == null || batch.students().isEmpty()) throw bad("Chọn học sinh cần cấp tài khoản.");
         Set<Integer> studentIds = new HashSet<>();
         for (Selection selection : batch.students()) {
@@ -160,30 +129,8 @@ public class StudentAccountBatchController {
                 .filter(selection -> initialRoster.containsKey(selection) && initialRoster.get(selection).eligible())
                 .toList();
         if (eligible.isEmpty()) throw noEligibleStudents();
-        Map<Selection, TemporaryPassword> passwords = preparePasswords(eligible);
-        return issuanceTransaction.execute(transaction -> persist(batch, passwords));
-    }
-
-    private Map<Selection, TemporaryPassword> preparePasswords(List<Selection> eligible) {
-        List<Callable<TemporaryPassword>> tasks = new ArrayList<>(eligible.size());
-        for (int i = 0; i < eligible.size(); i++) {
-            tasks.add(() -> {
-                String password = temporaryPassword();
-                return new TemporaryPassword(password, encoder.encode(password));
-            });
-        }
-        try {
-            var hashes = passwordWorkers.invokeAll(tasks);
-            Map<Selection, TemporaryPassword> passwords = new HashMap<>();
-            for (int i = 0; i < eligible.size(); i++) passwords.put(eligible.get(i), hashes.get(i).get());
-            return passwords;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Việc cấp tài khoản bị gián đoạn. Hãy thử lại.", interrupted);
-        } catch (ExecutionException failed) {
-            throw new IllegalStateException("Không thể chuẩn bị mật khẩu tạm.", failed.getCause());
-        }
+        Map<Selection, TemporaryPassword> passwords = issuance.preparePasswords(eligible);
+        return issuance.save(() -> persist(batch, passwords));
     }
 
     private ResponseEntity<byte[]> persist(Batch batch, Map<Selection, TemporaryPassword> passwords) {
@@ -234,7 +181,7 @@ public class StudentAccountBatchController {
 
         int created = inserts.size();
         byte[] result = StudentAccountWorkbook.handoff(credentials);
-        return workbook("Ban_giao_tai_khoan_hoc_sinh.xlsx")
+        return BatchIssuance.workbook("Ban_giao_tai_khoan_hoc_sinh.xlsx")
                 .header("X-Created", String.valueOf(created))
                 .header("X-Activated", String.valueOf(activated))
                 .header("X-Skipped", String.valueOf(batch.students().size() - created - activated))
@@ -252,7 +199,7 @@ public class StudentAccountBatchController {
     }
 
     private WorkbookTerm workbookTerm(int semesterId) {
-        requireAdmin();
+        issuance.requireAdmin();
         return one(db, """
                 SELECT y.year,s.term+1 FROM semester s JOIN school_year y ON y.id=s.school_year_id WHERE s.id=?
                 """, (r, n) -> new WorkbookTerm(r.getString(1), r.getInt(2)), "học kỳ", semesterId);
@@ -278,18 +225,4 @@ public class StudentAccountBatchController {
                 r.getString("username"), r.getString("account_status"), null), Access.UNCONFIGURED_PASSWORD, semesterId);
     }
 
-    private void requireAdmin() {
-        if (!Access.ADMIN.equals(access.require("USER_MANAGE").role())) throw Access.forbidden();
-    }
-
-    private static ResponseEntity.BodyBuilder workbook(String filename) {
-        return ResponseEntity.ok().contentType(XLSX).cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString());
-    }
-
-    private static String temporaryPassword() {
-        byte[] bytes = new byte[18];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
 }

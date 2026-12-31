@@ -14,7 +14,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.time.DateTimeException;
@@ -31,7 +30,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
+
+import static com.example.smsbe.importdata.AccountWorkbook.*;
 
 public final class StudentAccountWorkbook {
     private static final int MAX_ROWS = 20_000;
@@ -378,33 +378,4 @@ public final class StudentAccountWorkbook {
         return name;
     }
 
-    private static void writeHeader(XSSFWorkbook workbook, Sheet sheet, List<String> values, int... widths) {
-        Row header = sheet.createRow(0);
-        writeRow(header, values);
-        var font = workbook.createFont();
-        font.setBold(true);
-        var style = workbook.createCellStyle();
-        style.setFont(font);
-        for (int index = 0; index < values.size(); index++) {
-            header.getCell(index).setCellStyle(style);
-            sheet.setColumnWidth(index, widths[index] * 256);
-        }
-        sheet.createFreezePane(0, 1);
-    }
-
-    private static void writeRow(Row row, List<String> values) {
-        for (int index = 0; index < values.size(); index++) {
-            row.createCell(index, CellType.STRING).setCellValue(values.get(index));
-        }
-    }
-
-    private static byte[] writeWorkbook(Consumer<XSSFWorkbook> build) {
-        try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
-            build.accept(workbook);
-            workbook.write(output);
-            return output.toByteArray();
-        } catch (IOException failure) {
-            throw new IllegalStateException("Không thể tạo tệp Excel.", failure);
-        }
-    }
 }

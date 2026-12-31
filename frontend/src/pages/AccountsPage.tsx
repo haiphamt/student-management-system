@@ -1,4 +1,5 @@
-import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from "antd";
+import { DownOutlined } from "@ant-design/icons";
+import { Alert, Button, Dropdown, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from "antd";
 import { useRef, useState } from "react";
 import { createAccount, listAccounts, listRoles, updateAccount, type Account, type AccountInput } from "../api/administration";
 import { problem } from "../api/requests";
@@ -6,6 +7,7 @@ import { roleLabel } from "../auth/access";
 import PageCard from "../components/PageCard";
 import { useRemote } from "../components/useRemote";
 import { displayStudentCode } from "../types";
+import StaffBatchAccountsPage from "./StaffBatchAccountsPage";
 import StudentBatchAccountsPage from "./StudentBatchAccountsPage";
 
 const usernameDomain = "@qlhs.com";
@@ -33,7 +35,7 @@ function suggestUsername(displayName: string, accounts: Account[]) {
 
 export default function AccountsPage() {
   const [revision, setRevision] = useState(0);
-  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchRole, setBatchRole] = useState<string>();
   const [selected, setSelected] = useState<Account | null>();
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<AccountInput>();
@@ -82,14 +84,25 @@ export default function AccountsPage() {
     }
   }
 
-  if (batchOpen) return <StudentBatchAccountsPage onBack={() => setBatchOpen(false)} onIssued={() => setRevision((old) => old + 1)} />;
+  const batchRoles = ["STUDENT", "TEACHER", "ACADEMIC_STAFF", "SCHOOL_LEADERSHIP"]
+    .flatMap(code => roles.value?.filter(role => role.code === code) ?? []);
+  const selectedRole = batchRoles.find(role => role.code === batchRole);
+  const back = () => setBatchRole(undefined);
+  const issued = () => setRevision(old => old + 1);
+  if (selectedRole?.code === "STUDENT") return <StudentBatchAccountsPage onBack={back} onIssued={issued} />;
+  if (selectedRole) return <StaffBatchAccountsPage role={selectedRole} accounts={accounts.value ?? []}
+    onBack={back} onIssued={issued} />;
 
   return <PageCard title="Quản lý tài khoản">
     {holder}
     {(accounts.error || roles.error) && <Alert title={accounts.error || roles.error} type="error" showIcon style={{ marginBottom: 12 }} />}
     <Space wrap style={{ marginBottom: 12 }}>
       <Button type="primary" disabled={!roles.value} onClick={() => open(null)}>Thêm tài khoản</Button>
-      <Button onClick={() => setBatchOpen(true)}>Cấp tài khoản học sinh hàng loạt</Button>
+      <Dropdown trigger={["click"]} disabled={!batchRoles.length || !accounts.value}
+        menu={{ items: batchRoles.map(role => ({ key: role.code, label: role.name })),
+          onClick: ({ key }) => setBatchRole(key) }}>
+        <Button>Cấp tài khoản hàng loạt <DownOutlined /></Button>
+      </Dropdown>
     </Space>
     <Table<Account> rowKey="id" size="small" loading={accounts.loading} dataSource={accounts.value ?? []} scroll={{ x: "max-content" }} columns={[
       { title: "Tên đăng nhập", dataIndex: "username" }, { title: "Họ và tên", dataIndex: "displayName" },
