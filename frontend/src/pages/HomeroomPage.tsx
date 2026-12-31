@@ -37,6 +37,7 @@ interface Recheck { conduct?: string; scores?: Record<string, number>; outcomes?
 
 const path = "/v1/homeroom";
 const catalogLoad = () => read<Catalog>(path);
+const schoolDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 const labels: Record<string, string> = {
   PRESENT: "Có mặt", EXCUSED: "Nghỉ có phép", UNEXCUSED: "Nghỉ không phép",
   ...levels, EXEMPT: "Miễn", ...results,
@@ -59,7 +60,7 @@ export default function HomeroomPage({ annual = false }: { annual?: boolean }) {
   const catalog = useRemote(catalogLoad, "Không tải được danh mục lớp", revision);
   const teacher = actor?.role === "TEACHER";
   const rooms = catalog.value?.classes.filter((room) => !annual || (room.term === 2 && room.homeroom)) ?? [];
-  const today = dayjs().format("YYYY-MM-DD");
+  const today = schoolDate.format(new Date());
   const current = rooms.find((item) => item.startDate <= today && today <= item.endDate);
   const years = new Map(rooms.map((item) => [item.yearId, item.year]));
   const yearId = selection.yearId ?? current?.yearId ?? rooms[0]?.yearId;
@@ -167,7 +168,7 @@ function RoomDesk({ room, teachers, teacher, manage, rosterWrite, gradeWrite, on
 }
 
 function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdit: boolean }) {
-  const today = dayjs();
+  const today = dayjs(schoolDate.format(new Date()));
   const [day, setDay] = useState(today.isAfter(dayjs(room.endDate), "day") ? dayjs(room.endDate) : today);
   const [subject, setSubject] = useState<number>();
   const [saved, refresh] = useState(0);
@@ -175,10 +176,13 @@ function Register({ room, mode, canEdit }: { room: Classroom; mode: Mode; canEdi
   const subjectLoad = useCallback(() => read<{ id: number; name: string }[]>(endpoint), [endpoint]);
   const subjects = useRemote(mode === "subjects" ? subjectLoad : null, "Không tải được danh mục môn");
   const date = day.format("YYYY-MM-DD");
-  const ready = mode !== "subjects" || subject != null;
+  const upcoming = mode === "attendance" && today.isBefore(room.startDate, "day");
+  const ready = !upcoming && (mode !== "subjects" || subject != null);
   const fullPath = mode === "subjects" ? `${endpoint}/${subject}` : endpoint;
   const load = useCallback(() => read<Pupil[]>(fullPath, mode === "attendance" ? { date } : undefined), [fullPath, mode, date]);
   const roster = useRemote(ready ? load : null, "Không tải được danh sách học sinh", saved);
+  if (upcoming) return <Alert type="info" showIcon
+    title={`Học kỳ ${room.term} bắt đầu ngày ${dayjs(room.startDate).format("DD/MM/YYYY")}. Có thể điểm danh từ ngày này.`} />;
   return <>
     {mode === "attendance" && <Space wrap style={{ marginBottom: 12 }}><label htmlFor="homeroom-date">Ngày điểm danh</label>
       <DatePicker id="homeroom-date" value={day} allowClear={false} format="DD/MM/YYYY" onChange={(value) => setDay(value ?? today)}
