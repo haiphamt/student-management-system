@@ -33,6 +33,21 @@ class AccessTest {
     }
 
     @Test
+    void academicStaffCanViewAndChangeAcademicConfiguration() {
+        JdbcTemplate db = mock(JdbcTemplate.class);
+        when(db.queryForList(anyString(), eq(String.class), eq(2)))
+                .thenReturn(List.of("CONFIG_VIEW", "CONFIG_WRITE", "SCHOOL_WRITE", "USER_MANAGE"));
+        var credentials = new Access.Credentials(
+                new Access.Actor(2, "giaovu", "Giáo vụ", Access.ACADEMIC_STAFF, null, Set.of()), 2, "unused", false);
+
+        assertEquals(Set.of("CONFIG_VIEW", "CONFIG_WRITE", "SCHOOL_WRITE"),
+                new Access(db).permissions(credentials).permissions());
+        assertTrue(Access.canGrant(Access.ACADEMIC_STAFF, "CONFIG_VIEW"));
+        assertTrue(Access.canGrant(Access.ACADEMIC_STAFF, "CONFIG_WRITE"));
+        assertFalse(Access.canGrant(Access.ACADEMIC_STAFF, "USER_MANAGE"));
+    }
+
+    @Test
     void reportRoleGetsSchoolWideReportingWithoutReservedGrants() {
         JdbcTemplate db = mock(JdbcTemplate.class);
         when(db.queryForList(anyString(), eq(String.class), eq(5)))
