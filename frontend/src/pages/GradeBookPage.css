@@ -12,18 +12,24 @@
 
 .sms-grade-cell {
   display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-columns: 4rem minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
 
 .sms-grade-value {
   display: grid;
-  grid-template-columns: 2ch 3ch;
+  grid-template-columns: 1.25rem 2ch 3ch;
   justify-content: center;
   text-align: end;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.sms-grade-value > :first-child {
+  color: #087443;
+  font-weight: 600;
+  text-align: start;
 }
 
 .sms-grade-value > :last-child {

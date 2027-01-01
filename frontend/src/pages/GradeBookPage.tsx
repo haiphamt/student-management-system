@@ -263,7 +263,7 @@ export default function GradeBookPage() {
           const final = Boolean(column.lockedAt || entryClosed);
           const eligible = new Set(column.eligibleStudentIds);
           return {
-            dataIndex: String(column.id), key: column.id, width: 166,
+            dataIndex: String(column.id), key: column.id, width: 190,
             title: <Space orientation="vertical" size={6}>
               <div className="sms-grade-column-title">
                 <span>{column.typeName === "Thường xuyên" ? "TX" : column.typeName} {column.columnNo}</span>
@@ -296,7 +296,8 @@ export default function GradeBookPage() {
               return <div className="sms-grade-cell">
                 {current == null ? <span className="sms-grade-missing">–</span>
                   : <span className="sms-grade-value">
-                    <span>{student.selected?.includes(column.id) && "✓ "}{whole}</span><span>{fraction && `,${fraction}`}</span>
+                    <span aria-label={student.selected?.includes(column.id) ? "Được chọn" : undefined}>{student.selected?.includes(column.id) && "✓"}</span>
+                    <span>{whole}</span><span>{fraction && `,${fraction}`}</span>
                   </span>}
                 {final && requestChange && eligible.has(student.id) && <Button type="link" size="small" className="sms-grade-request" onClick={() => { setRequest({ column, student, score: current ?? null }); requestForm.resetFields(); }}>
                   {current == null ? "Đề nghị bổ sung" : "Đề nghị sửa"}

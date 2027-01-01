@@ -52,20 +52,23 @@ export default function PersonalPage({ studentId }: { studentId?: number }) {
         { key: "address", label: "Địa chỉ", children: student.address },
       ]} />
       {!!placement?.subjects?.length && <section style={{ marginBottom: 18 }}>
-        <h4>Kết quả học tập · {placement.subjects.filter(subject => subject.outcome).length}/{placement.subjects.length} môn có kết quả</h4>
+        <h4 style={{marginTop: 20}}>Kết quả học tập · {placement.subjects.filter(subject => subject.outcome).length}/{placement.subjects.length} môn có kết quả</h4>
         <p>Chỉ hiển thị điểm đã công bố. Dấu – là chưa có điểm. Dấu ✓ đánh dấu các lần được chọn khi lấy điểm cao nhất.</p>
-        <Table<PersonalSubject> rowKey="id" size="small" pagination={false} scroll={{ x: "max-content" }}
+        <Table<PersonalSubject> rowKey="id" size="small" pagination={false} scroll={{ x: 830 }}
           dataSource={placement.subjects} columns={[
-            { title: "Môn học", render: (_, row) => subjectLabels.get(row.name) ?? row.name },
-            { title: "Giáo viên bộ môn", render: (_, row) => row.teachers.join(", ") || "—" },
+            { title: "Môn học", width: "19%", render: (_, row) => subjectLabels.get(row.name) ?? row.name },
+            { title: "Giáo viên bộ môn", width: "20%", render: (_, row) => row.teachers.join(", ") || "—" },
             { title: "Điểm từng lần kiểm tra", render: (_, row) => {
               const scores = attempts.filter(g => g.subjectId === row.id);
-              return row.qualitative ? "Nhận xét" : scores.map(g =>
-                `${g.scoreType} ${g.columnNo} · ${g.score?.toLocaleString("vi-VN") ?? "–"}${row.selected?.includes(g.sheetId) ? " ✓" : ""}`
-              ).join("; ") || "–";
-            }, width: 340 },
-            { title: "Trung bình môn", render: (_, row) => row.average == null ? "—" : row.average.toLocaleString("vi-VN") },
-            { title: "Kết quả đã công bố", render: (_, row) => row.outcome
+              if (row.qualitative) return "Nhận xét";
+              if (!scores.length) return "–";
+              return scores.map((g,i) => <span key={g.sheetId} style={{ display:"inline-block", marginRight:5 }}>
+                {g.scoreType} {g.columnNo} · <strong>{g.score?.toLocaleString("vi-VN") ?? "–"}</strong>
+                {row.selected?.includes(g.sheetId) && " ✓"}{i < scores.length-1 && ";"}
+              </span>);
+            } },
+            { title: "TB môn", width: "10%", render: (_, row) => row.average == null ? "—" : row.average.toLocaleString("vi-VN") },
+            { title: "Kết quả", width: "15%", render: (_, row) => row.outcome
               ? <Tag color={row.outcome === "PASS" ? "green" : row.outcome === "FAIL" ? "red" : "default"}>{outcomeLabels[row.outcome]}</Tag>
               : "Chưa có kết quả" },
           ]} />
