@@ -67,7 +67,7 @@ export default function PersonalPage({ studentId, initialYear }: { studentId?: n
         ] : []),
       ]} />
       {!!placement?.subjects?.length && <section>
-        <h3 style={{ marginTop: 20, fontSize: 16 }}>Kết quả học tập · {placement.subjects.filter(subject => subject.outcome).length}/{placement.subjects.length} môn đã công bố kết quả</h3>
+        <h3 style={{ marginTop: 20, fontSize: 16 }}>Kết quả học tập</h3>
         <p style={{ color: "#505862" }}>
           {legend.length > 0 && legend.join(", ") + ". "}Dấu – là chưa có điểm.
           {placement.subjects.some(s => s.selected?.length) && " Dấu ✓ chỉ những điểm cao nhất được chọn."}

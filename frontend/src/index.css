@@ -6,6 +6,80 @@
   src: url("/fonts/InterVariable.woff2") format("woff2");
 }
 
+.sms-work-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  list-style: none;
+  padding: 6px 0;
+  margin: -8px 0 0;
+  border-block: 1px solid #e8eaed;
+  color: #526173;
+}
+
+.sms-work-links li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding-right: 18px;
+}
+
+.sms-work-links li + li::before {
+  content: "";
+  height: 16px;
+  margin-right: 13px;
+  border-left: 1px solid #d7dce3;
+}
+
+.sms-work-links :is(button, a) {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 5px 0;
+}
+
+.sms-work-links [data-pending="true"],
+.sms-work-links :is(button, a):is(:hover, :focus-visible) {
+  color: #0958d9;
+}
+
+.sms-work-links :is(button, a):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sms-work-completion {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.sms-work-completion .ant-progress {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+@media (max-width: 1250px) {
+  .sms-work-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sms-work-links li + li::before {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .sms-work-links {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Keep long dialogs inside the viewport with the title and actions visible. */
 .ant-modal-root .ant-modal .ant-modal-container {
   display: flex;

@@ -1,3 +1,4 @@
+import { CheckCircleOutlined } from "@ant-design/icons";
 import { Alert, Button, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tabs, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
@@ -303,13 +304,19 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
   return <>
     {holder}
     {review.error && <Alert type="error" title={review.error} />}
-    {result && <div style={{ marginBottom: 12 }}><StatusNotice banner kind={result.confirmed ? "success" : "info"}
-      title={result.confirmed ? "Đã xác nhận kết quả cuối năm" : "Kết quả xét dự kiến"}
-      detail={promote && result.confirmed && result.rows.some((row) => row.result === "PROMOTED")
-        ? <Button type="primary" onClick={() => setPromotionOpen(true)}>Xếp lớp năm sau</Button> : undefined}>
-      {result.confirmedAt ? `Xác nhận lúc ${schoolDateTime.format(new Date(result.confirmedAt))}`
-        : confirm ? "Đối chiếu chuyên cần và dữ liệu đánh giá của lớp trước khi xác nhận." : "Chưa được Ban giám hiệu xác nhận."}
-    </StatusNotice></div>}
+    {result?.confirmed && <Space wrap size="middle" style={{ marginBottom: 10 }}>
+      <Space size={6}>
+        <CheckCircleOutlined style={{ color: "#389e0d" }} />
+        <span>Đã xác nhận kết quả cuối năm{result.confirmedAt && <> · <time dateTime={result.confirmedAt}>{schoolDateTime.format(new Date(result.confirmedAt))}</time></>}</span>
+      </Space>
+      {promote && result.rows.some((row) => row.result === "PROMOTED") &&
+        <Button type="primary" onClick={() => setPromotionOpen(true)}>Xếp lớp năm sau</Button>}
+    </Space>}
+    {result && !result.confirmed && <div style={{ marginBottom: 12 }}>
+      <StatusNotice banner kind="info" title="Kết quả xét dự kiến">
+        {confirm ? "Đối chiếu chuyên cần và dữ liệu đánh giá của lớp trước khi xác nhận." : "Chưa được Ban giám hiệu xác nhận."}
+      </StatusNotice>
+    </div>}
     {confirm && result && !result.confirmed && <Space wrap style={{ marginBottom: 12 }}>
       <Checkbox checked={checked} onChange={(event) => setChecked(event.target.checked)}>Đã đối chiếu chuyên cần cả năm</Checkbox>
       <Button type="primary" loading={working} disabled={!checked || !result.closed || !result.rows.length

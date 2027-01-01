@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Progress, Row, Select, Space, Statistic, Table, Tag } from "antd";
+import { Alert, Progress, Select, Space, Table, Tag } from "antd";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { read } from "../api/requests";
@@ -46,6 +46,10 @@ export default function WorkProgressPage() {
         : board.status === filter));
   const completed = scoped.filter(board => board.status === "COMPLETE").length;
   const eligible = scoped.filter(board => board.status !== "EMPTY").length;
+  const unassigned = overview.value?.unassigned ?? 0;
+  const withoutHomeroom = overview.value?.withoutHomeroom ?? 0;
+  const rosterLabel = <><strong>{unassigned}</strong> học sinh chưa xếp lớp</>;
+  const homeroomLabel = <><strong>{withoutHomeroom}</strong> lớp chưa có chủ nhiệm</>;
   const period = { yearId: String(yearId), semesterId: String(semesterId) };
   function reset() { setGrade(undefined); setSubject(undefined); setRoom(undefined); setFilter(undefined); }
 
@@ -56,22 +60,32 @@ export default function WorkProgressPage() {
         onSemester={id => { reset(); setQuery({ yearId: String(yearId), semesterId: String(id) }); }} />
       {(catalog.years.error || overview.error) && <Alert showIcon type="error" title={catalog.years.error || overview.error} />}
       {overview.value && <>
-        <Row gutter={[12, 12]}>
-          <Col xs={12} lg={6}><Card size="small"><Statistic title="Học sinh chưa xếp lớp" value={overview.value.unassigned} />
-            {can(actor, "ROSTER_WRITE") && can(actor, "STUDENT_VIEW") && <Link to={{ pathname: "/class-list", search: new URLSearchParams({ ...period, unassigned: "true" }).toString() }}>Mở danh sách</Link>}
-          </Card></Col>
-          <Col xs={12} lg={6}><Card size="small"><Statistic title="Lớp chưa có chủ nhiệm" value={overview.value.withoutHomeroom} />
-            {can(actor, "HOMEROOM_VIEW") && <Link to={{ pathname: "/homeroom", search: new URLSearchParams({ yearId: String(yearId), term: String(catalog.semester?.term) }).toString() }}>Xem phân công</Link>}
-          </Card></Col>
-          <Col xs={12} lg={6}><Card size="small"><Statistic title="Lớp và môn chưa có người dạy" value={withoutTeacher} />
-            <Button type="link" size="small" onClick={() => { reset(); setFilter("NO_TEACHER"); }}>Xem danh sách</Button>
-          </Card></Col>
-          <Col xs={12} lg={6}><Card size="small"><Statistic title="Bảng điểm chưa đủ" value={pending} />
-            <Button type="link" size="small" onClick={() => { reset(); setFilter("PENDING"); }}>Xem các bảng chưa đủ</Button>
-          </Card></Col>
-        </Row>
-        <div style={{ maxWidth: 600 }}>{completed}/{eligible} bảng của các lớp có học sinh đã đủ dữ liệu trong phạm vi đang chọn
-          <Progress percent={eligible ? Math.round(completed * 100 / eligible) : 0} /></div>
+        <ul className="sms-work-links" aria-label="Công việc trong học kỳ">
+          <li data-pending={unassigned > 0}>
+            {can(actor, "ROSTER_WRITE") && can(actor, "STUDENT_VIEW")
+              ? <Link to={{ pathname: "/class-list", search: new URLSearchParams({ ...period, unassigned: "true" }).toString() }}>{rosterLabel}</Link>
+              : rosterLabel}
+          </li>
+          <li data-pending={withoutHomeroom > 0}>
+            {can(actor, "HOMEROOM_VIEW")
+              ? <Link to={{ pathname: "/homeroom", search: new URLSearchParams({ yearId: String(yearId), term: String(catalog.semester?.term) }).toString() }}>{homeroomLabel}</Link>
+              : homeroomLabel}
+          </li>
+          <li data-pending={withoutTeacher > 0}>
+            <button type="button" onClick={() => { reset(); setFilter("NO_TEACHER"); }}>
+              <strong>{withoutTeacher}</strong> lượt phân công còn thiếu
+            </button>
+          </li>
+          <li data-pending={pending > 0}>
+            <button type="button" onClick={() => { reset(); setFilter("PENDING"); }}>
+              <strong>{pending}</strong> bảng điểm chưa đủ
+            </button>
+          </li>
+        </ul>
+        <div className="sms-work-completion">
+          <span><strong>{completed}/{eligible}</strong> bảng điểm đủ dữ liệu{grade || room || subject ? " trong phạm vi đã lọc" : ""}</span>
+          <Progress size="small" percent={eligible ? Math.round(completed * 100 / eligible) : 0} />
+        </div>
       </>}
       <Space wrap>
         <Select<number> aria-label="Khối" placeholder="Tất cả khối" allowClear value={grade} onChange={value => { setGrade(value); setRoom(undefined); }}
