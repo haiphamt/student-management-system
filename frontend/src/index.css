@@ -6,6 +6,59 @@
   src: url("/fonts/InterVariable.woff2") format("woff2");
 }
 
+/* Keep long dialogs inside the viewport with the title and actions visible. */
+.ant-modal-root .ant-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+
+.ant-modal-root .ant-modal .ant-modal-header,
+.ant-modal-root .ant-modal .ant-modal-footer {
+  flex-shrink: 0;
+}
+
+.ant-modal-root .ant-modal .ant-modal-header {
+  padding-inline-end: 32px;
+  margin-bottom: 16px;
+}
+
+.ant-modal-root .ant-modal .ant-modal-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.ant-modal-root .ant-modal .ant-modal-footer {
+  margin-top: 16px;
+}
+
+.sms-study-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-bottom: 16px;
+}
+
+.sms-study-tools .ant-select {
+  width: 270px;
+}
+
+@media (max-width: 575px) {
+  .ant-modal-root .ant-modal .ant-modal-container {
+    padding: 16px;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .sms-study-tools .ant-select,
+  .sms-study-tools .ant-space-item,
+  .sms-study-tools .ant-space {
+    width: 100%;
+  }
+}
+
 :root {
   --sms-font-family: Inter, "Segoe UI", system-ui, sans-serif;
 }
