@@ -22,7 +22,7 @@ export interface WorkflowContext {
   permissions: string[];
 }
 
-export interface Entry { studentId: number; score: number; revision: number }
+export interface Entry { absentZero?: boolean; studentId: number; score: number; revision: number }
 export interface GradeColumn {
   id: number;
   scoreTypeId: number;
@@ -35,8 +35,12 @@ export interface GradeColumn {
   entries: Entry[];
 }
 export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode" | "studentCode"> { subjectAverage: number | null; selected: number[]; finalized: boolean }
-export interface GradeRule { scoreTypeId: number; name: string; weight: number; bestCount: number | null }
+export interface GradeRule { scoreTypeId: number; name: string; weight: number; groupAverage?: boolean; bestCount: number | null }
+export interface Standing { average: number; rank: number; total: number }
 export interface Gradebook {
+  starts: string;
+  ends: string;
+  previous: (GradeRule & { attempts: number; year: string; term: number })[];
   rules: GradeRule[];
   requirements: (Omit<GradeRule,"bestCount"> & { count: number })[];
   students: GradebookStudent[];
@@ -92,16 +96,16 @@ export interface ReportDetails { threshold: number; students: ReportStudent[] }
 export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number | null; missing: number; exempt?: number }
 export interface Publication { id: number; publishedAt: string; previousPublicationId: number | null; changes: ChangeHistory[] }
 export interface Report extends ReportScope { ready: boolean; asOf: string; rows: ReportRow[]; publications: Publication[] }
-export interface PersonalGrade { sheetId: number; classTermId: number; subjectId: number; year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number | null }
+export interface PersonalGrade { absentZero?: boolean; weight: number; groupAverage: boolean; bestCount?: number; sheetId: number; classTermId: number; subjectId: number; year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number | null }
 
 const root = "/v1/workflow";
 
 export const getWorkflow = () => read<WorkflowContext>(`${root}/context`);
 export const getGradebook = (scope: GradeScope) => read<Gradebook>(`${root}/gradebook`, scope);
-export const saveGradeRule = (body: GradeScope & { scoreTypeId?: number; name?: string; attempts: number; weight: number; bestCount?: number; assessedOn: string }) =>
-  update(`${root}/gradebook/rule`, body);
+export type RuleInput = GradeScope & { scoreTypeId?: number; name?: string; attempts: number; weight: number; bestCount?: number; assessedOn: string; groupAverage: boolean };
+export const saveGradeRules = (body: RuleInput[]) => update(`${root}/gradebook/rules`, body);
 export const addColumn = (body: GradeScope & { scoreTypeId: number; columnNo: number; assessedOn: string }) => create(`${root}/columns`, body);
-export const saveEntries = (id: number, entries: { studentId: number; score: number | null }[]) => update(`${root}/columns/${id}/entries`, { entries });
+export const saveEntries = (id: number, entries: { studentId: number; score: number | null; absentZero?: boolean }[]) => update(`${root}/columns/${id}/entries`, { entries });
 export const lockColumn = (id: number) => create(`${root}/columns/${id}/lock`);
 export const submitRequest = (body: { scoreSheetId: number; studentId: number; proposedScore: number; reason: string }) => create(`${root}/requests`, body);
 export const getRequests = () => read<GradeChangeRequest[]>(`${root}/requests`);
@@ -121,6 +125,11 @@ export interface PersonalSubject {
   average?: number; outcome?: "PASS" | "FAIL" | "EXEMPT";
 }
 export interface PersonalClass {
+  yearId: number; semesterId: number;
+  standing?: Standing;
+  absences: { dayOfAbsence: string; status: "EXCUSED" | "UNEXCUSED" }[];
+  decision?: { outcome: "PROMOTED" | "COMPLETED" | "NOT_PROMOTED"; conduct: "GOOD" | "FAIR" | "PASS" | "FAIL";
+    learning: "GOOD" | "FAIR" | "PASS" | "FAIL"; award?: "EXCELLENT" | "GOOD"; nextClass?: string };
   attendance?: { recorded: number; excused: number; unexcused: number };
   conduct?: { level: "GOOD" | "FAIR" | "PASS" | "FAIL"; comment?: string };
   classTermId: number;

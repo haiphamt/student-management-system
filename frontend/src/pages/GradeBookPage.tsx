@@ -26,6 +26,7 @@ type ParsedScore = { score: number | null; error?: undefined } | { score?: undef
 
 function parseScore(value: string): ParsedScore {
   const text = value.trim();
+  if (text.toUpperCase()==="V") return { score: 0 };
   if (!text) return { score: null };
   const match = /^-?(?:\d+(?:[.,](\d+))?|[.,](\d+))$/.exec(text);
   if (!match) return { error: "Nhập điểm bằng số." };
@@ -160,13 +161,13 @@ export default function GradeBookPage() {
   async function saveColumn(columnId: number) {
     const pending = drafts[columnId];
     if (!pending || working) return;
-    const entries: { studentId: number; score: number | null }[] = [];
+    const entries: { studentId: number; score: number | null; absentZero: boolean }[] = [];
     const invalid: number[] = [];
     for (const [id, { value }] of Object.entries(pending)) {
       const studentId = Number(id);
       const parsed = parseScore(value);
       if (parsed.error !== undefined) invalid.push(studentId);
-      else entries.push({ studentId, score: parsed.score });
+      else entries.push({ studentId, score: parsed.score, absentZero: value.trim().toUpperCase()==="V" });
     }
     if (invalid.length) {
       showScoreErrors(columnId, invalid);
@@ -218,6 +219,8 @@ export default function GradeBookPage() {
     </div>}
     {gradeEntryDeadline && <p>{deadlineReached ? "Đã hết hạn nhập điểm" : "Hạn nhập điểm"} · {dayjs(gradeEntryDeadline).format("DD/MM/YYYY HH:mm")} (giờ Việt Nam)</p>}
     {rulesOpen && book.value && excelScope && <GradeRuleDialog scope={excelScope} book={book.value}
+      description={[subjects.find(m=>m.id===subject)?.name,classes.find(c=>c.id===classTerm)?.name,
+        ...catalog.value!.semesters.filter(s=>s.id===semester).map(semesterLabel)].join(" · ")}
       types={catalog.value?.scoreTypes ?? []} onClose={() => setRulesOpen(false)} onSaved={() => {
         setRulesOpen(false); setRevision(n => n+1); notifications.success("Đã áp dụng cách tính điểm");
       }} />}
@@ -234,6 +237,9 @@ export default function GradeBookPage() {
         {rule.name} · hệ số {rule.weight} · {rule.bestCount ? `✓ lấy ${rule.bestCount} điểm cao nhất mỗi học sinh` : "tất cả các lần"}
       </Tag>)}</p>}
     </>}
+    {write && openForEntry && <Typography.Paragraph type="secondary">
+      Dán nhiều điểm cùng loại bằng dấu chấm phẩy, ví dụ 7,5; 8; 9. Ô trống là chưa nhập. Nhập 0 cho bài được 0 điểm hoặc V để xác nhận vắng tính 0.
+    </Typography.Paragraph>}
     {manualDrafts && canImportExcel && <Typography.Paragraph type="secondary">Lưu các ô điểm đang nhập trước khi nhập Excel.</Typography.Paragraph>}
     {excelOpen && excelScope && <GradeExcelDialog scope={excelScope} onClose={() => setExcelOpen(false)} onSaved={(count) => {
       setExcelOpen(false);
@@ -260,6 +266,7 @@ export default function GradeBookPage() {
         ...(book.value?.columns ?? []).map((column) => {
           const pending = drafts[column.id];
           const store = Object.fromEntries(column.entries.map((entry) => [entry.studentId, entry.score]));
+          const absences = new Set(column.entries.filter(e=>e.absentZero).map(e=>e.studentId));
           const final = Boolean(column.lockedAt || entryClosed);
           const eligible = new Set(column.eligibleStudentIds);
           return {
@@ -267,7 +274,7 @@ export default function GradeBookPage() {
             title: <Space orientation="vertical" size={6}>
               <div className="sms-grade-column-title">
                 <span>{column.typeName === "Thường xuyên" ? "TX" : column.typeName} {column.columnNo}</span>
-                <small>×{column.weight}</small>
+                <small>{book.value?.rules.find(r=>r.scoreTypeId===column.scoreTypeId)?.groupAverage ? "TB nhóm " : ""}×{column.weight}</small>
               </div>
               {openForEntry && !final && <Space size={4}>
                 {write && <Button size="small" type="primary" disabled={!pending || working} onClick={() => void saveColumn(column.id)}>Lưu nháp</Button>}
@@ -281,10 +288,27 @@ export default function GradeBookPage() {
                 const issue = draft && (parseScore(draft.value).error ?? draft.issue);
                 const id = scoreInputId(column.id, student.id);
                 return <div style={{ width: 145, maxWidth: "100%" }}>
-                  <Input placeholder="–" suffix={!pending && student.selected?.includes(column.id) ? "✓" : undefined} id={id} inputMode="decimal" disabled={working} status={issue ? "error" : undefined}
+                  <Input placeholder="–" suffix={!pending && student.selected?.includes(column.id) ? "✓" : undefined} id={id} disabled={working} status={issue ? "error" : undefined}
                     aria-label={`Điểm ${student.name}, ${column.typeName} ${column.columnNo}`}
                     aria-invalid={issue ? true : undefined} aria-describedby={issue ? `${id}-error` : undefined}
-                    value={draft?.value ?? String(current ?? "")}
+                    onPaste={event=>{
+                      const text=event.clipboardData.getData("text");
+                      if (!text.includes(";")) return;
+                      event.preventDefault();
+                      const values=text.split(";").map(v=>v.trim());
+                      const targets=book.value!.columns.filter(c=>c.scoreTypeId===column.scoreTypeId && c.columnNo>=column.columnNo).slice(0,values.length);
+                      if (values.some(v=>!v || parseScore(v).error) || targets.length!==values.length ||
+                        targets.some(c=>c.lockedAt || !c.eligibleStudentIds.includes(student.id))) {
+                        notifications.error("Kiểm tra điểm và số cột liên tiếp có thể nhập của cùng loại.");
+                        return;
+                      }
+                      setDrafts(old=>{
+                        const next={...old};
+                        targets.forEach((c,i)=>{next[c.id]={...old[c.id],[student.id]:{value:values[i]}};});
+                        return next;
+                      });
+                    }}
+                    value={draft?.value ?? (absences.has(student.id) ? "V" : String(current ?? ""))}
                     onChange={(event) => {
                       const value = event.currentTarget.value;
                       setDrafts((old) => ({ ...old, [column.id]: { ...old[column.id], [student.id]: { value } } }));
@@ -294,7 +318,7 @@ export default function GradeBookPage() {
               }
               const [whole, fraction] = current == null ? [] : gradeFormat.format(current).split(",");
               return <div className="sms-grade-cell">
-                {current == null ? <span className="sms-grade-missing">–</span>
+                {absences.has(student.id) ? <span>Vắng (0)</span> : current == null ? <span className="sms-grade-missing">–</span>
                   : <span className="sms-grade-value">
                     <span aria-label={student.selected?.includes(column.id) ? "Được chọn" : undefined}>{student.selected?.includes(column.id) && "✓"}</span>
                     <span>{whole}</span><span>{fraction && `,${fraction}`}</span>
@@ -317,7 +341,7 @@ export default function GradeBookPage() {
     <Modal className="sms-form-dialog" title="Thêm cột điểm" open={newColumn} onCancel={() => setNewColumn(false)} okText="Thêm" cancelText="Hủy" confirmLoading={working} onOk={() => columnForm.submit()}>
       <Form<ColumnForm> form={columnForm} layout="vertical" size="large" initialValues={{ columnNo: 1, assessedOn: dayjs() }} onFinish={(values) => void perform(() => addColumn({ classTermId: classTerm!, semesterSubjectId: subject!, ...values, assessedOn: values.assessedOn.format("YYYY-MM-DD") }), "Đã thêm cột điểm", "Không thêm được cột điểm", () => setNewColumn(false))}>
         <Form.Item name="scoreTypeId" label="Loại kiểm tra" rules={[{ required: true }]}><Select options={[...new Map([...(catalog.value?.scoreTypes ?? []), ...(book.value?.rules ?? []).map(r => ({ ...r,id:r.scoreTypeId }))].map(t => [t.id,t])).values()].map((t) => ({ value: t.id, label: `${t.name} · Hệ số ${t.weight}` }))} /></Form.Item>
-        <Form.Item name="columnNo" label="Số thứ tự cột" extra="Đánh số từ 1 theo từng loại kiểm tra." rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: "100%" }} /></Form.Item>
+        <Form.Item name="columnNo" label="Số thứ tự cột" extra="Đánh số từ 1 theo từng loại kiểm tra." rules={[{ required: true }]}><InputNumber min={1} max={30} precision={0} style={{ width: "100%" }} /></Form.Item>
         <Form.Item name="assessedOn" label="Ngày kiểm tra" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: "100%" }} /></Form.Item>
       </Form>
     </Modal>

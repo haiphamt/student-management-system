@@ -14,6 +14,36 @@ class AcademicReportsTest {
     }
 
     @Test
+    void groupWeightAppliesOnceAfterChoosingAttempts() {
+        var tx = List.of(score("1","9",true),score("1","8",true),score("3","8",true));
+        for (boolean grouped : List.of(true,false)) {
+            var all = new java.util.ArrayList<>(tx);
+            for (int n : new int[]{7,5,0}) {
+                all.add(new AcademicReports.Mark(1,1,BigDecimal.valueOf(2),BigDecimal.valueOf(n),
+                        true,"GK",false,4,2,n,grouped));
+            }
+            var marks = AcademicReports.counted(all);
+            assertEquals(5, marks.size());
+            var result = AcademicReports.studentScore(List.of(new AcademicReports.Subject(1,BigDecimal.ONE)),
+                    Map.of(1,marks),1,true,false);
+            assertEquals(new BigDecimal(grouped ? "7.6" : "7.2"), result.score());
+        }
+    }
+
+    @Test
+    void ranksRoundedPublishedAveragesWithTiesOnly() {
+        var eight = new AcademicReports.StudentScore(new BigDecimal("8.0"),false,true);
+        var result = AcademicReports.rank(Map.of(1,eight,2,eight,
+                3,new AcademicReports.StudentScore(BigDecimal.ZERO,false,true),
+                4,new AcademicReports.StudentScore(BigDecimal.TEN,false,false),
+                5,new AcademicReports.StudentScore(null,true,false)));
+        assertEquals(3,result.size());
+        assertEquals(1,result.get(1).rank());
+        assertEquals(1,result.get(2).rank());
+        assertEquals(3,result.get(3).rank());
+    }
+
+    @Test
     void missingStudentsDoNotDecreasePassRateButZerosDo() {
         var term = new AcademicWorkflow.Semester(1,null,null,"CLOSED",1,
                 new BigDecimal("5"),new BigDecimal("6"),"WEIGHTED_PER_SCORE",null);

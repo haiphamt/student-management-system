@@ -371,7 +371,7 @@ public class SchoolResults {
         var marks = new LinkedHashMap<GradeKey, List<Mark>>();
         if (!roster.isEmpty()) db.query("""
                 SELECT DISTINCT ss.id,d.student_id,c.id room_id,ss.semester_subject_id,COALESCE(r.weight,ss.applied_weight),e.score,
-                    ss.locked_at IS NOT NULL locked,ss.score_type_id,r.best_count
+                    ss.locked_at IS NOT NULL locked,ss.score_type_id,r.best_count,r.group_average
                 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
                 JOIN score_sheet ss ON ss.class_term_id=c.id
                 LEFT JOIN class_grading_rule r ON r.class_term_id=c.id AND r.semester_subject_id=ss.semester_subject_id
@@ -389,7 +389,7 @@ public class SchoolResults {
             if (placing != null && placing.roomId() == roomId && subjectById.containsKey(subjectId) && !subjectById.get(subjectId).qualitative()) {
                 marks.computeIfAbsent(new GradeKey(pupilId, roomId, subjectId), ignored -> new ArrayList<>())
                         .add(new Mark(pupilId, subjectId, rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7),
-                                null,false,rs.getInt(8),rs.getInt(9),rs.getInt(1)));
+                                null,false,rs.getInt(8),rs.getInt(9),rs.getInt(1),rs.getBoolean(10)));
             }
         }, semesterId, studentId, studentId, at, at, at.toLocalDate());
 

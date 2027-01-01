@@ -82,6 +82,7 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
       { icon: <FileTextOutlined aria-hidden="true" />, label: "Bảng điểm môn học", path: "/transcript" },
       { icon: <FormOutlined aria-hidden="true" />, label: "Đánh giá môn bằng nhận xét", path: "/subject-assessments" },
       { icon: <AuditOutlined aria-hidden="true" />, label: "Đề nghị sửa điểm", path: "/grade-requests" },
+      { icon: <FormOutlined aria-hidden="true" />, label: "Phản hồi học sinh", path: "/score-feedback" },
     ],
   },
   {
@@ -94,7 +95,13 @@ const navigation: (NavigationItem | NavigationGroup)[] = [
       { icon: <FileTextOutlined aria-hidden="true" />, label: "Phiếu kết quả học tập", path: "/summary/student" },
     ],
   },
-  { icon: <IdcardOutlined aria-hidden="true" />, label: "Hồ sơ và điểm của tôi", path: "/me" },
+  { icon: <IdcardOutlined aria-hidden="true" />, label: "Hồ sơ của tôi", path: "/me" },
+  { icon: <TeamOutlined aria-hidden="true" />, label: "Lớp học của tôi", path: "/me/class" },
+  { icon: <ProfileOutlined aria-hidden="true" />, label: "Kết quả học tập", path: "/me/grades" },
+  { icon: <CalendarOutlined aria-hidden="true" />, label: "Chuyên cần và rèn luyện", path: "/me/attendance" },
+  { icon: <AuditOutlined aria-hidden="true" />, label: "Kết quả xét cuối năm", path: "/me/year" },
+  { icon: <FileTextOutlined aria-hidden="true" />, label: "Phiếu kết quả học tập", path: "/me/results" },
+  { icon: <FormOutlined aria-hidden="true" />, label: "Yêu cầu kiểm tra điểm", path: "/me/feedback" },
   {
     id: "settings", icon: <SettingOutlined aria-hidden="true" />, label: "Cài đặt",
     items: [
@@ -162,7 +169,7 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
     ...(canOpen(actor, "/me") ? [{
       key: "profile",
       icon: <IdcardOutlined aria-hidden="true" />,
-      label: <Link to="/me">Hồ sơ và điểm của tôi</Link>,
+      label: <Link to="/me">Hồ sơ của tôi</Link>,
     }] : []),
     { key: "logout", icon: <LogoutOutlined aria-hidden="true" />, label: "Đăng xuất" },
   ];

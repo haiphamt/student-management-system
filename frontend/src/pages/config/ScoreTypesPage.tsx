@@ -51,7 +51,7 @@ export default function ScoreTypesPage() {
         Đây là hệ số mặc định của trường. Vào <Link to="/transcript">Bảng điểm môn học</Link>, chọn lớp và môn,
         rồi chọn <strong>Cách tính và chọn điểm cao nhất</strong> để đặt hệ số, loại kiểm tra và số lần riêng của lớp.
       </p>}
-      <p>Điểm trung bình môn = Tổng (điểm × hệ số) / Tổng hệ số.</p>
+      <p>Điểm trung bình môn = Tổng (điểm × hệ số) / Tổng hệ số. Với loại tính theo nhóm, lấy trung bình các điểm được chọn rồi áp dụng hệ số một lần.</p>
       {writable && <Button type="primary" disabled={!data.value} onClick={() => open(null)}>Thêm loại kiểm tra</Button>}
       {!data.error && <Table<ScoreType> rowKey="id" loading={data.loading} dataSource={data.value}
         locale={{ emptyText: data.loading ? "Đang tải…" : "Chưa có loại kiểm tra" }}

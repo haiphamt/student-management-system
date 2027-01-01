@@ -83,6 +83,19 @@ class AcademicWorkflowTest {
     }
 
     @Test
+    void requiresZeroForConfirmedAbsence() throws Exception {
+        mvc.perform(put("/v1/workflow/columns/7/entries").contentType(MediaType.APPLICATION_JSON).content("""
+                {"entries":[{"studentId":1,"score":4,"absentZero":true},{"studentId":2,"score":null,"absentZero":true}]}
+                """)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.issues.length()").value(2));
+        verify(db, never()).update(anyString(), any(Object[].class));
+
+        mvc.perform(put("/v1/workflow/columns/7/entries").contentType(MediaType.APPLICATION_JSON).content("""
+                {"entries":[{"studentId":1,"score":0,"absentZero":true}]}
+                """)).andExpect(status().isOk());
+        verify(db).update(contains("INSERT INTO score_entry"), eq(7), eq(1), eq(BigDecimal.ZERO), eq(true));
+    }
+
+    @Test
     void savesZeroAndDeletesAnEmptyScore() throws Exception {
         mvc.perform(put("/v1/workflow/columns/7/entries").contentType(MediaType.APPLICATION_JSON).content("""
                 {"entries": [{"studentId": 1, "score": 0}, {"studentId": 2, "score": null}]}
@@ -90,7 +103,7 @@ class AcademicWorkflowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statusCode").value(200));
 
-        verify(db).update(contains("INSERT INTO score_entry"), eq(7), eq(1), eq(BigDecimal.ZERO));
+        verify(db).update(contains("INSERT INTO score_entry"), eq(7), eq(1), eq(BigDecimal.ZERO), eq(false));
         verify(db).update(startsWith("DELETE FROM score_entry"), eq(7), eq(2));
     }
 }

@@ -54,7 +54,11 @@ public class AcademicReports {
     }
     record Room(int id, String name) { }
     record Mark(int studentId, int subjectId, BigDecimal weight, BigDecimal score, boolean locked, String label, boolean uncreated,
-                int typeId, int bestCount, int sheetId) {
+                int typeId, int bestCount, int sheetId, boolean groupAverage) {
+        Mark(int studentId,int subjectId,BigDecimal weight,BigDecimal score,boolean locked,String label,boolean uncreated,
+             int typeId,int bestCount,int sheetId) {
+            this(studentId,subjectId,weight,score,locked,label,uncreated,typeId,bestCount,sheetId,false);
+        }
         Mark(int studentId,int subjectId,BigDecimal weight,BigDecimal score,boolean locked,String label,boolean uncreated) {
             this(studentId,subjectId,weight,score,locked,label,uncreated,0,0,0);
         }
@@ -369,6 +373,31 @@ public class AcademicReports {
         return finalized;
     }
 
+    record Standing(BigDecimal average, int rank, int total) {}
+
+    static Map<Integer,Standing> standings(JdbcTemplate db, AcademicWorkflow.Semester semester, ClassMarks published) {
+        var subjects = db.query("""
+                SELECT id,weight FROM semester_subject WHERE semester_id=? AND is_active=TRUE AND qualitative=FALSE
+                """,(rs,i) -> new Subject(rs.getInt(1),rs.getBigDecimal(2)),semester.id());
+        return rank(scoresByStudent(published,subjects,semester.scale(),false,AcademicWorkflow.entryClosed(semester)));
+    }
+
+    static Map<Integer,Standing> rank(Map<Integer,StudentScore> scores) {
+        var sorted = scores.entrySet().stream()
+                .filter(e -> e.getValue().finalized() && !e.getValue().missing() && e.getValue().score()!=null)
+                .sorted((a,b) -> b.getValue().score().compareTo(a.getValue().score())).toList();
+        var standings = new LinkedHashMap<Integer,Standing>();
+        BigDecimal previous = null;
+        int position = 0;
+        for (var entry : sorted) {
+            BigDecimal score = entry.getValue().score();
+            if (previous==null || score.compareTo(previous)!=0) position = standings.size()+1;
+            standings.put(entry.getKey(),new Standing(score,position,sorted.size()));
+            previous = score;
+        }
+        return standings;
+    }
+
     private static Map<Integer,StudentScore> scoresByStudent(ClassMarks room, List<Subject> subjects,
                                                             int scale, boolean bySubject, boolean entryClosed) {
         Map<Integer,StudentScore> results=new LinkedHashMap<>();
@@ -410,7 +439,7 @@ public class AcademicReports {
 
         List<Mark> scores=db.query("""
                 SELECT cd.student_id,ss.semester_subject_id,COALESCE(r.weight,ss.applied_weight),e.score,ss.locked_at IS NOT NULL,
-                    ss.applied_type_name,ss.column_no,ss.score_type_id,r.best_count,ss.id
+                    ss.applied_type_name,ss.column_no,ss.score_type_id,r.best_count,ss.id,r.group_average
                 FROM class_detail cd JOIN score_sheet ss ON ss.class_term_id=cd.class_term_id
                 LEFT JOIN class_grading_rule r ON r.class_term_id=ss.class_term_id AND r.semester_subject_id=ss.semester_subject_id
                     AND r.score_type_id=ss.score_type_id
@@ -420,7 +449,7 @@ public class AcademicReports {
                     AND (cd.valid_to IS NULL OR cd.valid_to>ss.assessed_on)
                     ORDER BY ss.score_type_id,ss.column_no
                 """,(rs,i)->new Mark(rs.getInt(1),rs.getInt(2),rs.getBigDecimal(3),rs.getBigDecimal(4),rs.getBoolean(5),
-                    rs.getString(6)+" "+rs.getInt(7),false,rs.getInt(8),rs.getInt(9),rs.getInt(10)),
+                    rs.getString(6)+" "+rs.getInt(7),false,rs.getInt(8),rs.getInt(9),rs.getInt(10),rs.getBoolean(11)),
                 publishedOnly,roomId,asOf,asOf,asOf.toLocalDate());
         var byStudent=scores.stream().collect(Collectors.groupingBy(Mark::studentId,Collectors.groupingBy(Mark::subjectId)));
         for (var slot : AssessmentPlan.missing(db, semesterId, roomId, asOf.toLocalDate())) {
@@ -483,7 +512,18 @@ public class AcademicReports {
 
     static BigDecimal subjectAverage(List<Mark> marks) {
         if (marks.isEmpty() || marks.stream().anyMatch(mark -> mark.score()==null)) return null;
-        return weighted(marks.stream().map(mark->new Weighted(mark.score(),mark.weight())).toList());
+        // Top N has already been selected per pupil. Keep individual attempts visible.
+        var values = new ArrayList<Weighted>();
+        var groups = new LinkedHashMap<Integer,List<Mark>>();
+        for (var mark : marks) {
+            if (mark.groupAverage()) groups.computeIfAbsent(mark.typeId(), k -> new ArrayList<>()).add(mark);
+            else values.add(new Weighted(mark.score(),mark.weight()));
+        }
+        for (var group : groups.values()) {
+            var sum = group.stream().map(Mark::score).reduce(BigDecimal.ZERO,BigDecimal::add);
+            values.add(new Weighted(sum.divide(BigDecimal.valueOf(group.size()),PRECISION),group.get(0).weight()));
+        }
+        return weighted(values);
     }
 
     private static BigDecimal weighted(List<Weighted> marks) {

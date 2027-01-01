@@ -25,6 +25,12 @@ public class WorkflowController {
         this.reports=reports;
     }
 
+    @PutMapping("/gradebook/rules")
+    public ResponseWrapper<?> configureRules(@RequestBody java.util.List<AcademicWorkflow.RuleInput> rules) {
+        grades.configureRules(rules);
+        return ok(null);
+    }
+
     @GetMapping("/students/{id}/history")
     public ResponseWrapper<?> historyForStudent(@PathVariable int id) { return ok(grades.historyForStudent(id)); }
 

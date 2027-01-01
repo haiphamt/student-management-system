@@ -20,6 +20,7 @@ import AnnualReportPage from "./pages/AnnualReportPage";
 import StudentResultSlipPage from "./pages/StudentResultSlipPage";
 import TeachingPage from "./pages/TeachingPage";
 import HomeroomPage from "./pages/HomeroomPage";
+import ScoreFeedbackPage from "./pages/ScoreFeedbackPage";
 import PersonalPage from "./pages/PersonalPage";
 import AccountsPage from "./pages/AccountsPage";
 import RolesPage from "./pages/RolesPage";
@@ -51,7 +52,13 @@ const academicScreens: Record<Exclude<AppPath, AdminPath>, ReactNode> = {
   "/summary/year": <AnnualReportPage />,
   "/summary/year-assessment": <HomeroomPage key="year-assessment" annual />,
   "/summary/student": <StudentResultSlipPage key="staff" />,
-  "/me": <PersonalPage />,
+  "/me": <PersonalPage key="profile" view="profile" />,
+  "/me/class": <PersonalPage key="class" view="class" />,
+  "/me/grades": <PersonalPage key="grades" view="grades" />,
+  "/me/attendance": <PersonalPage key="attendance" view="attendance" />,
+  "/me/year": <PersonalPage key="year" view="year" />,
+  "/me/feedback": <ScoreFeedbackPage self />,
+  "/score-feedback": <ScoreFeedbackPage />,
   "/me/results": <StudentResultSlipPage key="self" self />,
   "/config/student-rules": <StudentRulesPage />,
   "/config/class-rules": <ClassRulesPage />,

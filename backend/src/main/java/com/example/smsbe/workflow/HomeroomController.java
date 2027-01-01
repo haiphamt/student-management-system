@@ -36,7 +36,7 @@ public class HomeroomController {
     record GradeSubject(int id, String name, boolean qualitative) {}
     record GradeMark(String label, BigDecimal score, boolean finalized) {}
     record SubjectGrade(int subjectId, BigDecimal average, String outcome, List<GradeMark> marks) {}
-    record GradePupil(int id, String code, String name, List<SubjectGrade> grades) {}
+    record GradePupil(int id, String code, String name, List<SubjectGrade> grades, AcademicReports.Standing standing) {}
     record ClassGrades(List<GradeSubject> subjects, List<GradePupil> pupils) {}
     record Catalog(List<Classroom> classes, List<Teacher> teachers, Set<Integer> qualitativeClassIds) {}
     record Assignment(Integer teacherId) {}
@@ -157,6 +157,8 @@ public class HomeroomController {
                     .put(rs.getInt(2), rs.getString(3));
         }, room.semesterId(), classId, at, at);
         boolean entryClosed = AcademicWorkflow.entryClosed(semester);
+        var standings = AcademicReports.standings(db,semester,entryClosed ? roster :
+                AcademicReports.classMarks(db,room.semesterId(),classId,at,true));
         var pupils = roster.names().entrySet().stream().map(pupil -> {
             int id = pupil.getKey();
             var ratings = outcomes.getOrDefault(id, Map.of());
@@ -173,7 +175,7 @@ public class HomeroomController {
                         columns.stream().map(mark -> new GradeMark(mark.label(), mark.score(),
                                 !mark.uncreated() && (mark.locked() || entryClosed))).toList());
             }).toList();
-            return new GradePupil(id, StudentCode.display(id), pupil.getValue(), grades);
+            return new GradePupil(id, StudentCode.display(id), pupil.getValue(), grades, standings.get(id));
         }).toList();
         return ok(new ClassGrades(subjects, pupils));
     }

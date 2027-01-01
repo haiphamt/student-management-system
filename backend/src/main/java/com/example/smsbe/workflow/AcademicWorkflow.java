@@ -28,7 +28,9 @@ import java.util.Map;
 @Service
 public class AcademicWorkflow {
     public record NewColumn(int classTermId, int semesterSubjectId, int scoreTypeId, int columnNo, LocalDate assessedOn) { }
-    public record ScoreEdit(int studentId, BigDecimal score) { }
+    public record ScoreEdit(int studentId, BigDecimal score, boolean absentZero) {
+        public ScoreEdit(int studentId, BigDecimal score) { this(studentId,score,false); }
+    }
     public record ScoreEdits(List<ScoreEdit> entries) { }
     record DraftIssue(int studentId, String message) { }
 
@@ -113,7 +115,7 @@ public class AcademicWorkflow {
                 """, classId, subjectId);
         var details = new LinkedHashMap<Integer, List<Map<String, Object>>>();
         var raw = db.queryForList("""
-                SELECT e.score_sheet_id sheetId,e.student_id studentId,e.score,e.revision FROM score_entry e
+                SELECT e.score_sheet_id sheetId,e.student_id studentId,e.score,e.revision,e.absent_zero absentZero FROM score_entry e
                 JOIN score_sheet ss ON ss.id=e.score_sheet_id WHERE ss.class_term_id=? AND ss.semester_subject_id=?
                 ORDER BY e.student_id
                 """, classId, subjectId);
@@ -138,7 +140,7 @@ public class AcademicWorkflow {
         Semester semester = semester(semesterId, false);
         var roster=AcademicReports.classMarks(db,semesterId,classId,AcademicReports.asOf(semester,LocalDateTime.now(SCHOOL_TIME)));
         var rules=db.queryForList("""
-                SELECT score_type_id scoreTypeId,type_name name,weight,best_count bestCount
+                SELECT score_type_id scoreTypeId,type_name name,weight,best_count bestCount,group_average groupAverage
                 FROM class_grading_rule WHERE class_term_id=? AND semester_subject_id=? ORDER BY score_type_id
                 """,classId,subjectId);
         for (var student:students) {
@@ -160,17 +162,54 @@ public class AcademicWorkflow {
         long remaining = cutoff == null ? 0 : Duration.between(now, cutoff).toMillis();
         var missingRequired = AssessmentPlan.missing(db, semesterId, classId, semester.ends()).stream()
                 .filter(slot -> slot.subjectId() == subjectId).toList();
-        return record("rules",rules,"requirements",AssessmentPlan.read(db,subjectId),"students", students, "columns", columns, "missingRequired", missingRequired, "gradeEntryDeadline", semester.gradeEntryDeadline(),
+        return record("rules",rules, "starts",semester.starts(),"ends",semester.ends(),
+                "previous", Access.TEACHER.equals(actor.role()) && !closed ? previousRules(classId, subjectId, actor.id()) : List.of(),"requirements",AssessmentPlan.read(db,subjectId),"students", students, "columns", columns, "missingRequired", missingRequired, "gradeEntryDeadline", semester.gradeEntryDeadline(),
                 "deadlineReached", reached, "entryClosed", closed,
                 "entryOpen", "OPEN".equals(semester.status()) && !closed,
                 "gradeDeadlineRemainingMs", Math.max(remaining, 0));
     }
 
+    // Only the same teacher's earlier assignment for this class and subject. Never copy marks or dates.
+    private List<Map<String,Object>> previousRules(int room,int subject,int teacher) {
+        return db.queryForList("""
+                WITH source AS (
+                    SELECT c.id roomId,m.id subjectId,y.year,s.term+1 term
+                    FROM teaching_assignment a JOIN class_term c ON c.id=a.class_term_id
+                    JOIN semester_subject m ON m.id=a.semester_subject_id
+                    JOIN semester s ON s.id=c.semester_id JOIN school_year y ON y.id=s.school_year_id
+                    JOIN class_term target ON target.id=? JOIN semester_subject course ON course.id=?
+                    JOIN semester dest ON dest.id=target.semester_id
+                    WHERE a.teacher_user_id=? AND a.is_active AND s.end_date<dest.start_date
+                      AND c.name=target.name AND m.subject_id=course.subject_id AND m.semester_id=c.semester_id
+                    ORDER BY s.end_date DESC LIMIT 1
+                )
+                SELECT p.year,p.term,b.score_type_id scoreTypeId,MAX(b.applied_type_name) name,
+                       MAX(b.column_no) attempts,MAX(b.applied_weight) weight,r.best_count bestCount,r.group_average groupAverage
+                FROM source p JOIN score_sheet b ON b.class_term_id=p.roomId AND b.semester_subject_id=p.subjectId
+                LEFT JOIN class_grading_rule r ON r.class_term_id=p.roomId AND r.semester_subject_id=p.subjectId
+                    AND r.score_type_id=b.score_type_id
+                GROUP BY p.year,p.term,b.score_type_id,r.best_count,r.group_average ORDER BY b.score_type_id
+                """,room,subject,teacher);
+    }
+
     public record RuleInput(int classTermId, int semesterSubjectId, Integer scoreTypeId, String name,
-                            BigDecimal weight, Integer bestCount, int attempts, LocalDate assessedOn) {}
+                            BigDecimal weight, Integer bestCount, int attempts, LocalDate assessedOn, boolean groupAverage) {}
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void configure(RuleInput input) {
+    public void configureRules(List<RuleInput> inputs) {
+        if (inputs==null || inputs.isEmpty() || inputs.size()>60 || inputs.stream().anyMatch(java.util.Objects::isNull))
+            throw bad("Chọn các loại kiểm tra cần áp dụng.");
+        var first = inputs.get(0);
+        var types = new HashSet<Integer>();
+        for (RuleInput rule : inputs) {
+            if (rule.classTermId()!=first.classTermId() || rule.semesterSubjectId()!=first.semesterSubjectId())
+                throw bad("Chỉ áp dụng cho một lớp và một môn mỗi lần.");
+            if (!types.add(configure(rule))) throw bad("Loại kiểm tra bị trùng.");
+        }
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public int configure(RuleInput input) {
         var actor = access.require("GRADE_WRITE");
         if (!Access.TEACHER.equals(actor.role())) throw Access.forbidden();
         int room=input.classTermId(), subject=input.semesterSubjectId();
@@ -205,16 +244,17 @@ public class AcademicWorkflow {
         if (input.attempts()<min || best!=null && (best<min || best>input.attempts()))
             throw bad("Cần lấy ít nhất "+min+" điểm và không vượt quá số lần kiểm tra.");
         db.update("""
-                INSERT INTO class_grading_rule(class_term_id,semester_subject_id,score_type_id,type_name,weight,best_count)
-                VALUES(?,?,?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE
-                type_name=incoming.type_name,weight=incoming.weight,best_count=incoming.best_count
-                """,room,subject,type,name,input.weight(),best);
+                INSERT INTO class_grading_rule(class_term_id,semester_subject_id,score_type_id,type_name,weight,best_count,group_average)
+                VALUES(?,?,?,?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE
+                type_name=incoming.type_name,weight=incoming.weight,best_count=incoming.best_count,group_average=incoming.group_average
+                """,room,subject,type,name,input.weight(),best,input.groupAverage());
         db.update("""
                 UPDATE score_sheet SET applied_weight=? WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=?
                 """,input.weight(),room,subject,type);
         for(int number=1;number<=input.attempts();number++) {
             if (!existing.contains(number)) create(new NewColumn(room,subject,type,number,input.assessedOn()));
         }
+        return type;
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -225,7 +265,7 @@ public class AcademicWorkflow {
         Semester semester = semester(semesterId, true);
         openForGrades(semester);
         requireNumericSubject(input.semesterSubjectId());
-        if (input.columnNo()<=0 || input.assessedOn()==null || input.assessedOn().isBefore(semester.starts())
+        if (input.columnNo()<=0 || input.columnNo()>AssessmentPlan.MAX_COLUMNS || input.assessedOn()==null || input.assessedOn().isBefore(semester.starts())
                 || input.assessedOn().isAfter(semester.ends())) throw bad("Chọn số cột và ngày kiểm tra trong học kỳ.");
         var type = one("""
                 SELECT COALESCE(r.type_name,t.name),COALESCE(r.weight,t.weight) FROM score_type t
@@ -237,6 +277,16 @@ public class AcademicWorkflow {
                 SELECT COUNT(*) FROM score_sheet WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=? AND column_no=?
                 """, Integer.class, input.classTermId(), input.semesterSubjectId(), input.scoreTypeId(), input.columnNo())>0) {
             throw conflict("Số cột đã có trong loại kiểm tra này.");
+        }
+        // Single-column entry uses the same default as the plan editor. Preserve explicit choices and historical multi-column rules.
+        if (List.of("Giữa kỳ","Cuối kỳ").contains(type.get("name"))) {
+            db.update("""
+                    INSERT INTO class_grading_rule(class_term_id,semester_subject_id,score_type_id,type_name,weight,group_average)
+                    SELECT ?,?,?,?,?,TRUE FROM DUAL WHERE
+                    (SELECT COUNT(*) FROM score_sheet WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=?)<2
+                    ON DUPLICATE KEY UPDATE group_average=class_grading_rule.group_average
+                    """,input.classTermId(),input.semesterSubjectId(),input.scoreTypeId(),type.get("name"),type.get("weight"),
+                    input.classTermId(),input.semesterSubjectId(),input.scoreTypeId());
         }
         return insert("""
                 INSERT INTO score_sheet(class_term_id,semester_subject_id,score_type_id,column_no,assessed_on,applied_type_name,applied_weight)
@@ -264,6 +314,8 @@ public class AcademicWorkflow {
                 issues.put(studentId, new DraftIssue(studentId, "Học sinh xuất hiện nhiều lần trong cùng cột điểm."));
             } else if (!roster.contains(studentId)) {
                 issues.put(studentId, new DraftIssue(studentId, "Học sinh phải thuộc lớp vào ngày kiểm tra."));
+            } else if (item.absentZero() && (item.score()==null || item.score().signum()!=0)) {
+                issues.put(studentId,new DraftIssue(studentId,"Chỉ xác nhận vắng tính 0 khi điểm bằng 0."));
             } else if (item.score() != null && !validScore(item.score())) {
                 issues.put(studentId, new DraftIssue(studentId, INVALID_SCORE));
             }
@@ -275,11 +327,11 @@ public class AcademicWorkflow {
                 db.update("DELETE FROM score_entry WHERE score_sheet_id=? AND student_id=?", sheet,item.studentId());
             } else {
                 db.update("""
-                        INSERT INTO score_entry(score_sheet_id,student_id,score) VALUES(?,?,?) AS incoming
+                        INSERT INTO score_entry(score_sheet_id,student_id,score,absent_zero) VALUES(?,?,?,?) AS incoming
                         ON DUPLICATE KEY UPDATE
-                            revision=score_entry.revision+IF(score_entry.score<>incoming.score,1,0),
-                            score=incoming.score
-                        """, sheet,item.studentId(),item.score());
+                            revision=score_entry.revision+IF(score_entry.score<>incoming.score OR score_entry.absent_zero<>incoming.absent_zero,1,0),
+                            score=incoming.score,absent_zero=incoming.absent_zero
+                        """, sheet,item.studentId(),item.score(),item.absentZero());
             }
         }
     }
@@ -382,7 +434,7 @@ public class AcademicWorkflow {
                 db.update("INSERT INTO score_entry(score_sheet_id,student_id,score) VALUES(?,?,?)",
                         pending.sheet(),pending.student(),pending.proposedScore());
             } else {
-                db.update("UPDATE score_entry SET score=?,revision=revision+1 WHERE score_sheet_id=? AND student_id=?",
+                db.update("UPDATE score_entry SET score=?,absent_zero=FALSE,revision=revision+1 WHERE score_sheet_id=? AND student_id=?",
                         pending.proposedScore(),pending.sheet(),pending.student());
             }
             db.update("INSERT INTO score_change_history(request_id,old_score,new_score,applied_at) VALUES(?,?,?,?)",
@@ -428,7 +480,7 @@ public class AcademicWorkflow {
                 .stream().findFirst().orElseThrow(Access::forbidden);
         var now = LocalDateTime.now(SCHOOL_TIME);
         var classes = db.queryForList("""
-                SELECT sy.year,s.term+1 term,ct.id classTermId,s.id semesterId,ct.name className,
+                SELECT sy.id yearId,sy.year,s.term+1 term,ct.id classTermId,s.id semesterId,ct.name className,
                        g.grade,teacher.display_name homeroomTeacher
                 FROM class_detail d JOIN class_term ct ON ct.id=d.class_term_id
                 JOIN semester s ON s.id=ct.semester_id JOIN school_year sy ON sy.id=s.school_year_id
@@ -444,6 +496,23 @@ public class AcademicWorkflow {
             var at = AcademicReports.asOf(period, now);
             var roster = AcademicReports.classMarks(db, semesterId, classId, at, !entryClosed(period));
             placement.put("size",roster.names().size());
+            placement.put("standing",AcademicReports.standings(db,period,roster).get(pupil));
+            placement.put("absences", db.queryForList("""
+                    SELECT attendance_date dayOfAbsence,status FROM student_attendance
+                    WHERE class_term_id=? AND student_id=? AND attendance_date<=? AND status IN ('EXCUSED','UNEXCUSED')
+                    ORDER BY attendance_date DESC
+                    """,classId,pupil,at.toLocalDate()));
+            placement.put("decision",db.queryForList("""
+                    SELECT JSON_VALUE(d.result,'$.learning') learning,JSON_VALUE(d.result,'$.conduct') conduct,
+                           JSON_VALUE(d.result,'$.result') outcome,JSON_VALUE(d.result,'$.award') award,
+                           (SELECT c.name FROM class_detail n JOIN class_term c ON c.id=n.class_term_id
+                            JOIN semester t ON t.id=c.semester_id JOIN school_year y ON y.id=t.school_year_id
+                            WHERE n.student_id=d.student_id AND t.term=0 AND n.valid_to IS NULL
+                              AND LEFT(y.year,4)+0=LEFT(sy.year,4)+1 ORDER BY n.valid_from DESC LIMIT 1) nextClass
+                    FROM year_assessment_decision d JOIN class_term ct ON ct.id=d.class_term_id
+                    JOIN semester s ON s.id=ct.semester_id JOIN school_year sy ON sy.id=s.school_year_id
+                    WHERE s.term=1 AND sy.id=? AND d.student_id=?
+                    """,placement.get("yearId"),pupil).stream().findFirst().orElse(null));
             placement.put("attendance",db.queryForMap("""
                     SELECT COUNT(*) recorded, SUM(status='EXCUSED') excused, SUM(status='UNEXCUSED') unexcused
                     FROM student_attendance WHERE class_term_id=? AND student_id=? AND attendance_date<=?
@@ -457,7 +526,10 @@ public class AcademicWorkflow {
         }
         return Map.of("student",student,"classes",classes,"grades",db.queryForList("""
                 SELECT sy.year,s.term+1 term,ss.id sheetId,ss.class_term_id classTermId,ms.id subjectId,ms.subject_name subjectName,ss.applied_type_name scoreType,
-                    ss.column_no columnNo,e.score FROM score_sheet ss
+                    ss.column_no columnNo,e.score,e.absent_zero absentZero,ss.applied_weight weight,COALESCE(r.group_average,0) groupAverage,r.best_count bestCount
+                FROM score_sheet ss
+                LEFT JOIN class_grading_rule r ON r.class_term_id=ss.class_term_id AND r.semester_subject_id=ss.semester_subject_id
+                  AND r.score_type_id=ss.score_type_id
                 JOIN class_detail d ON d.class_term_id=ss.class_term_id
                     AND d.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
                     AND (d.valid_to IS NULL OR d.valid_to>ss.assessed_on)

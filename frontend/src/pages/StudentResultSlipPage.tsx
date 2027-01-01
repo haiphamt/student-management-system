@@ -19,7 +19,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
   const [params] = useSearchParams();
   const preset = (key: string) => {
     const id = Number(params.get(key));
-    return !self && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+    return (!self || key !== "student") && Number.isSafeInteger(id) && id > 0 ? id : undefined;
   };
   const [year, setYear] = useState<number | undefined>(() => preset("year"));
   const [selection, setSemester] = useState<number | "year" | undefined>(() => preset("semester") ?? (preset("year") ? "year" : undefined));
@@ -131,7 +131,7 @@ export default function StudentResultSlipPage({ self = false }: { self?: boolean
         {value && value.subjects.length > 0 && <Button type="primary" onClick={() => window.print()}>In phiếu / Lưu PDF</Button>}
         {value && value.subjects.length > 0 && <ReportExport caption={`${value.studentCode} · ${value.studentName} · ${value.year} · ${periodLabel}`}
           filename={`Phieu_${value.studentCode}_${value.year}_${annual ? "ca_nam" : "HK" + selectedTerm}`} sheets={sheets} />}
-        {self && <Link to="/me">Về hồ sơ và điểm của tôi</Link>}
+        {self && <Link to="/me/grades">Về kết quả học tập</Link>}
       </Space>}
     </div>
     {slip.loading && <Spin tip="Đang tải phiếu kết quả học tập" />}
