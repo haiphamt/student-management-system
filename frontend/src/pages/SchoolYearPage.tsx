@@ -17,6 +17,8 @@ const yearOptions = Array.from({ length: 11 }, (_, index) => {
   return { value, label: value };
 });
 
+type YearForm = Pick<SchoolYear,"year" | "current"> & Partial<Record<`semester${1|2}${"Start"|"End"}Date`,string>>;
+
 export default function SchoolYearPage() {
   const { state } = useLocation();
   const { actor } = useSession();
@@ -31,12 +33,17 @@ export default function SchoolYearPage() {
   const detail = useRemote(activeYear == null ? null : loadDetail, "Không tải được chi tiết năm học", revision);
   const [yearDialog, setYearDialog] = useState<SchoolYear | null>();
   const [classDialog, setClassDialog] = useState<{ yearId: number; grade: number; row?: ClassInfo }>();
-  const [yearForm] = Form.useForm<Pick<SchoolYear, "year" | "current">>();
+  const [yearForm] = Form.useForm<YearForm>();
   const [classForm] = Form.useForm<{ name: string }>();
   const refresh = () => setRevision((value) => value + 1);
 
   const showYear = (year: SchoolYear | null) => {
-    yearForm.setFieldsValue(year ?? { year: "", current: false });
+    yearForm.resetFields();
+    yearForm.setFieldsValue({year:year?.year ?? "", current:year?.current ?? false});
+    if (year) for (const term of detail.value?.semesters ?? []) {
+      yearForm.setFieldValue(`semester${term.term as 1|2}StartDate`,term.startDate);
+      yearForm.setFieldValue(`semester${term.term as 1|2}EndDate`,term.endDate);
+    }
     setYearDialog(year);
   };
   const showClass = (grade: number, row?: ClassInfo) => {
@@ -44,7 +51,7 @@ export default function SchoolYearPage() {
     classForm.setFieldsValue({ name: row?.name ?? "" });
     setClassDialog({ yearId: activeYear, grade, row });
   };
-  const saveYear = async (values: Pick<SchoolYear, "year" | "current">) => {
+  const saveYear = async (values: YearForm) => {
     setBusy(true);
     try {
       const year = yearDialog ? await updateSchoolYear(yearDialog.id, values) : await createSchoolYear(values);
@@ -116,6 +123,15 @@ export default function SchoolYearPage() {
     <Modal className="sms-form-dialog" title={yearDialog ? "Sửa năm học" : "Thêm năm học"} forceRender open={yearDialog !== undefined} onOk={() => yearForm.submit()} onCancel={() => setYearDialog(undefined)} confirmLoading={busy} okText="Lưu" cancelText="Hủy">
       <Form form={yearForm} layout="vertical" size="large" onFinish={saveYear}>
         <Form.Item label="Năm học" name="year" rules={[{ required: true, message: "Chọn năm học" }]}><Select options={yearOptions} /></Form.Item>
+        {yearDialog && detail.value?.semesters.map(semester => <div key={semester.id}>
+          <strong>Học kỳ {semester.term}{semester.status === "CLOSED" && " · Đã kết thúc"}</strong>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+            {(["Start","End"] as const).map(bound => <Form.Item key={bound} label={bound==="Start" ? "Bắt đầu" : "Kết thúc"}
+              name={`semester${semester.term}${bound}Date`} rules={[{required:true,message:"Chọn ngày"}]}>
+              <Input type="date" disabled={semester.status==="CLOSED"} />
+            </Form.Item>)}
+          </div>
+        </div>)}
         <Form.Item name="current" valuePropName="checked"><Checkbox>Năm học hiện tại</Checkbox></Form.Item>
       </Form>
     </Modal>

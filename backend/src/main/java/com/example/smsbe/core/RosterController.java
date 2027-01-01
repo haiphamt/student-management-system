@@ -34,7 +34,7 @@ public class RosterController {
             """;
 
     record ClassLink(int id,int semesterId,String name,SchoolController.Grade grade,int term) {}
-    record Detail(int id,StudentsController.Student student,boolean isAvailable) {}
+    record Detail(int id,StudentsController.Student student,boolean isAvailable,String removalBlocked) {}
     record Roster(int id,SchoolController.ClassInfo aclass,List<Detail> classDetail,String term) {}
     record InputRow(int row,Integer studentId,String error) {}
     record PreviewRow(int row,Integer studentId,String studentCode,String name,String error) {}
@@ -86,7 +86,7 @@ public class RosterController {
         editable(link,true);
         Integer student=one(db,"SELECT student_id FROM class_detail WHERE id=? AND valid_to IS NULL FOR UPDATE",
                 (r,n)->r.getInt(1),"phân lớp",classDetailId);
-        cannotRemoveIfScored(link.id(),List.of(student));
+        requireRemovable(link.id(),List.of(student));
         db.update("DELETE FROM class_detail WHERE id=?",classDetailId);
         return data(roster(link));
     }
@@ -169,7 +169,7 @@ public class RosterController {
         var semester=editable(target,false);
         boolean override=Boolean.TRUE.equals(body.isOverride());
         var sourceRows=ids(activeIds(source.id()));
-        if (override) cannotRemoveIfScored(target.id(),omittedIds(target,sourceRows));
+        if (override) requireRemovable(target.id(),omittedIds(target,sourceRows));
         return data(preview(target,semester,sourceRows,true,override));
     }
 
@@ -307,7 +307,10 @@ public class RosterController {
 
     private ClassLink cloneTarget(CloneRequest body,ClassLink from) {
         ClassLink target=resolve(body.targetClassId(),body.targetTerm());
-        if (from.semesterId()==target.semesterId()) throw bad("Chỉ sao chép danh sách sang học kỳ khác.");
+        if (from.term()!=1 || target.term()!=2 || from.grade().grade()!=target.grade().grade()
+                || db.queryForObject("SELECT COUNT(DISTINCT school_year_id) FROM semester WHERE id IN (?,?)",
+                        Integer.class,from.semesterId(),target.semesterId())!=1)
+            throw bad("Chỉ sao chép từ HK1 sang HK2 cùng năm, cùng khối. Dùng xét lên lớp để xếp lớp năm sau.");
         return target;
     }
 
@@ -385,7 +388,7 @@ public class RosterController {
         }
         if (override) {
             List<Integer> removals=omittedIds(target,rows);
-            cannotRemoveIfScored(target.id(),removals);
+            requireRemovable(target.id(),removals);
             if (!removals.isEmpty()) db.batchUpdate("DELETE FROM class_detail WHERE class_term_id=? AND student_id=? AND valid_to IS NULL",
                     removals.stream().map(id->new Object[]{target.id(),id}).toList());
         }
@@ -411,12 +414,35 @@ public class RosterController {
         return activeIds(target.id()).stream().filter(id->!preserve.contains(id)).toList();
     }
 
-    private void cannotRemoveIfScored(int classId,List<Integer> removals) {
-        for (Integer id:removals) {
-            if (db.queryForObject("""
-                    SELECT COUNT(*) FROM score_entry e JOIN score_sheet s ON s.id=e.score_sheet_id
-                    WHERE s.class_term_id=? AND e.student_id=?
-                    """,Integer.class,classId,id)>0) throw conflict("Không thể xóa phân lớp đã có điểm.");
+    private Map<Integer,String> removalBlocks(int classId) {
+        Map<Integer,String> reasons=new java.util.HashMap<>();
+        db.query("""
+                SELECT d.student_id, CASE
+                  WHEN t.status='CLOSED' OR t.end_date<CURRENT_DATE THEN 'Học kỳ đã kết thúc'
+                  WHEN EXISTS (SELECT 1 FROM score_entry e JOIN score_sheet s ON s.id=e.score_sheet_id
+                         WHERE s.class_term_id=c.id AND e.student_id=d.student_id) THEN 'Đã có điểm'
+                  WHEN EXISTS (SELECT 1 FROM score_change_request q JOIN score_sheet s ON s.id=q.score_sheet_id
+                         WHERE s.class_term_id=c.id AND q.student_id=d.student_id) THEN 'Đã có đề nghị sửa điểm'
+                  WHEN EXISTS (SELECT 1 FROM student_attendance a WHERE a.class_term_id=c.id AND a.student_id=d.student_id)
+                    THEN 'Đã điểm danh'
+                  WHEN EXISTS (SELECT 1 FROM student_conduct r WHERE r.semester_id=t.id AND r.student_id=d.student_id)
+                    OR EXISTS (SELECT 1 FROM student_subject_assessment a JOIN semester_subject ss ON ss.id=a.semester_subject_id
+                         WHERE ss.semester_id=t.id AND a.student_id=d.student_id)
+                    OR EXISTS (SELECT 1 FROM year_assessment_decision y WHERE y.class_term_id=c.id AND y.student_id=d.student_id)
+                    THEN 'Đã có đánh giá'
+                END
+                FROM class_detail d JOIN class_term c ON c.id=d.class_term_id JOIN semester t ON t.id=c.semester_id
+                WHERE c.id=?
+                """, rs -> {
+            if (rs.getString(2)!=null) reasons.put(rs.getInt(1),rs.getString(2));
+        },classId);
+        return reasons;
+    }
+
+    private void requireRemovable(int classId,List<Integer> removals) {
+        var blocked=removalBlocks(classId);
+        for (int id:removals) {
+            if (blocked.containsKey(id)) throw conflict("Không thể gỡ học sinh khỏi lớp. "+blocked.get(id)+".");
         }
     }
 
@@ -443,10 +469,12 @@ public class RosterController {
     }
 
     private Roster roster(ClassLink link) {
+        var blocked=removalBlocks(link.id());
         var details=db.query("""
                 SELECT s.*,d.id AS detail_id,d.valid_to FROM class_detail d JOIN student s ON s.id=d.student_id
                 WHERE d.class_term_id=? AND s.deleted_at IS NULL ORDER BY s.name,s.id
-                """,(r,n)->new Detail(r.getInt("detail_id"),StudentsController.STUDENT.mapRow(r,n),r.getTimestamp("valid_to")==null),link.id());
+                """,(r,n)->new Detail(r.getInt("detail_id"),StudentsController.STUDENT.mapRow(r,n),r.getTimestamp("valid_to")==null,
+                blocked.get(r.getInt("id"))),link.id());
         return new Roster(link.id(),new SchoolController.ClassInfo(link.id(),link.grade(),link.name(),
                 (int)details.stream().filter(Detail::isAvailable).count()),details,"_"+link.term());
     }

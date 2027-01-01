@@ -113,10 +113,47 @@ public class SchoolController {
         integers(db,"SELECT id FROM school_year ORDER BY id FOR UPDATE");
         Year old=findYear(id);
         String name=yearName(body.year());
+        var terms = db.query("SELECT * FROM semester WHERE school_year_id=? ORDER BY term FOR UPDATE",SEMESTER,id);
+        if (terms.size()!=2) throw conflict("Năm học cần có đủ hai học kỳ.");
+        Semester first=terms.get(0), second=terms.get(1);
+        var start1=given(body.semester1StartDate(),first.startDate());
+        var end1=given(body.semester1EndDate(),first.endDate());
+        var start2=given(body.semester2StartDate(),second.startDate());
+        var end2=given(body.semester2EndDate(),second.endDate());
+        if (!start1.isBefore(end1) || !end1.isBefore(start2) || !start2.isBefore(end2))
+            throw bad("Học kỳ 1 phải kết thúc trước khi học kỳ 2 bắt đầu. Kiểm tra thứ tự các ngày.");
+        if (!name.equals(old.year()) || !start1.equals(first.startDate()) || !end2.equals(second.endDate())) {
+            if (start1.getYear()!=Integer.parseInt(name.substring(0,4)) || end2.getYear()!=Integer.parseInt(name.substring(5)))
+                throw bad("Lịch hai học kỳ phải khớp với tên năm học.");
+        }
+        adjustDates(first,start1,end1);
+        adjustDates(second,start2,end2);
         boolean current=given(body.current(),old.current());
         if (current) db.update("UPDATE school_year SET is_current=FALSE WHERE is_current=TRUE");
         db.update("UPDATE school_year SET year=?,is_current=? WHERE id=?",name,current,id);
         return data(new Year(id,name,current));
+    }
+
+    private void adjustDates(Semester term, LocalDate start, LocalDate end) {
+        if (start.equals(term.startDate()) && end.equals(term.endDate())) return;
+        if ("CLOSED".equals(term.status())) throw conflict("Không thể đổi lịch học kỳ đã kết thúc.");
+        if (term.gradeEntryDeadline()!=null && term.gradeEntryDeadline().toLocalDate().isBefore(start))
+            throw bad("Hạn nhập điểm đang trước ngày bắt đầu học kỳ.");
+        if (db.queryForObject("""
+                SELECT COUNT(*) FROM semester WHERE school_year_id<>? AND start_date<=? AND end_date>=?
+                """,Integer.class,term.schoolYearId(),end,start)>0) throw conflict("Lịch trùng với năm học khác.");
+        if (db.queryForObject("""
+                SELECT (SELECT COUNT(*) FROM student WHERE admitted_on BETWEEN ? AND ? AND admitted_on NOT BETWEEN ? AND ?)
+                     + (SELECT COUNT(*) FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
+                        WHERE c.semester_id=? AND DATE(d.valid_from) NOT BETWEEN ? AND ?)
+                     + (SELECT COUNT(*) FROM score_sheet ss JOIN class_term c ON c.id=ss.class_term_id
+                        WHERE c.semester_id=? AND ss.assessed_on NOT BETWEEN ? AND ?)
+                     + (SELECT COUNT(*) FROM student_attendance a JOIN class_term c ON c.id=a.class_term_id
+                        WHERE c.semester_id=? AND a.attendance_date NOT BETWEEN ? AND ?)
+                """,Integer.class,term.startDate(),term.endDate(),start,end,term.id(),start,end,term.id(),start,end,
+                term.id(),start,end)>0)
+            throw conflict("Lịch mới loại bỏ ngày tiếp nhận, xếp lớp hoặc kiểm tra đã ghi nhận.");
+        db.update("UPDATE semester SET start_date=?,end_date=? WHERE id=?",start,end,term.id());
     }
 
     @GetMapping("/{id}/semesters")

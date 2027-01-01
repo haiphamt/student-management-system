@@ -1,6 +1,8 @@
 import { Alert, Button, Input, Modal, Select, Space, Table } from "antd";
 import { useCallback, useState } from "react";
 import dayjs from "dayjs";
+import { useSession } from "../auth/context";
+import { canOpen } from "../auth/access";
 import { confirmRosterImport } from "../api/classes";
 import { problem } from "../api/requests";
 import { getSemesterClasses } from "../api/schoolYears";
@@ -24,6 +26,7 @@ const pageSize = 12;
 export default function UnassignedStudentsDialog({
   semesterId, term, period, editable, maxClassSize, initialClassId, onClose, onAssigned,
 }: Props) {
+  const { actor } = useSession();
   const [classId, setClassId] = useState(initialClassId);
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(1);
@@ -64,6 +67,9 @@ export default function UnassignedStudentsDialog({
     confirmLoading={saving} okButtonProps={{ disabled: !canSave }} onOk={() => void assign()}>
     <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <div>{period} · Học kỳ {term}{students.value && <> · <strong>{students.value.totalItems}</strong> kết quả</>}</div>
+      {editable && !keyword && students.value?.totalItems === 0 && <Alert type="info" showIcon
+        title="Học sinh mới sẽ xuất hiện tại đây sau khi tiếp nhận."
+        description={canOpen(actor,"/students/add") && <a href="/students/add">Tiếp nhận học sinh</a>} />}
       {!editable && <Alert type="info" showIcon title="Học kỳ đã đóng. Danh sách chỉ dùng để xem." />}
       {(error || classes.error || students.error) && <Alert showIcon type="error" title={error || classes.error || students.error} />}
       <Space wrap>
@@ -86,7 +92,7 @@ export default function UnassignedStudentsDialog({
       {editable && room && selected.length > remaining && <Alert showIcon type="warning"
         title="Số học sinh đã chọn vượt số chỗ còn trống." />}
       <Table<Student> rowKey="id" size="small" loading={students.loading} scroll={{ x: "max-content" }}
-        dataSource={students.value?.content ?? []} locale={{ emptyText: keyword ? "Không tìm thấy học sinh phù hợp" : "Không có học sinh chưa xếp lớp trong học kỳ này" }}
+        dataSource={students.value?.content ?? []} locale={{ emptyText: keyword ? "Không tìm thấy học sinh phù hợp" : "Tất cả học sinh đang hoạt động, đã tiếp nhận đến cuối học kỳ này đều có phân lớp." }}
         pagination={{ current: page, pageSize, total: students.value?.totalItems ?? 0, showSizeChanger: false, onChange: setPage }}
         rowSelection={editable ? { preserveSelectedRowKeys: true, selectedRowKeys: selected,
           onChange: keys => setSelected(keys.map(Number)), getCheckboxProps: () => ({ disabled: saving }) } : undefined}

@@ -120,6 +120,7 @@ export default function RolesPage() {
       <Space wrap>
         <Button type="primary" htmlType="submit" disabled={!permissions.value} loading={saving}>{adding ? "Tạo vai trò" : "Lưu vai trò"}</Button>
         {adding && <Button onClick={() => choose("ACADEMIC_STAFF")}>Hủy</Button>}
+        {selected && builtIn.has(selected.code) && <span>Vai trò mặc định của hệ thống. Chỉ có thể xóa vai trò tự tạo chưa gán cho tài khoản.</span>}
         {selected && !builtIn.has(selected.code) && <Popconfirm title={"Xóa vai trò " + selected.name + "?"}
           description="Chỉ xóa được khi không còn tài khoản sử dụng." okText="Xóa" cancelText="Hủy" onConfirm={removeSelected}>
           <Button danger disabled={saving}>Xóa vai trò</Button>

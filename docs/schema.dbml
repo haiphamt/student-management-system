@@ -3,6 +3,18 @@ Project school_management_review {
   Note: 'Thiết kế đầy đủ cho học sinh, lớp, điểm, phân quyền, phân công giảng dạy, duyệt sửa điểm và phát hành báo cáo.'
 }
 
+Table class_grading_rule {
+  class_term_id int [not null, ref: > class_term.id]
+  semester_subject_id int [not null, ref: > semester_subject.id]
+  score_type_id int [not null, ref: > score_type.id]
+  type_name varchar(100) [not null]
+  weight decimal(8,3) [not null]
+  best_count int [note: 'Để trống để tính tất cả các lần, hoặc chọn N điểm cao nhất của từng học sinh.']
+  indexes {
+    (class_term_id, semester_subject_id, score_type_id) [pk]
+  }
+}
+
 Table grade {
   id int [pk, increment]
   grade int [not null, unique]

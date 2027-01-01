@@ -62,6 +62,13 @@ class AssessmentPlanController {
                 throw bad("Chọn loại kiểm tra hợp lệ và nhập từ 1 đến 30 cột cho mỗi loại.");
             }
         }
+        for (var entry : next.entrySet()) {
+            if (db.queryForObject("""
+                    SELECT COUNT(*) FROM class_grading_rule WHERE semester_subject_id=?
+                    AND score_type_id=? AND best_count < ?
+                    """, Integer.class, subjectId, entry.getKey(), entry.getValue()) > 0)
+                throw bad("Có lớp đang lấy ít điểm hơn mức tối thiểu mới. Cần điều chỉnh cách tính của lớp trước.");
+        }
         db.update("DELETE FROM assessment_requirement WHERE semester_subject_id=?", subjectId);
         if (!next.isEmpty()) db.batchUpdate("""
                 INSERT INTO assessment_requirement(semester_subject_id,score_type_id,required_count,type_name,weight)

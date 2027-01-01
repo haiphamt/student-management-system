@@ -86,6 +86,7 @@ public class TeachingController {
             throw bad("Môn và lớp phải thuộc cùng học kỳ.");
         }
         teacher(body.teacherUserId());
+        if (!Boolean.FALSE.equals(body.active())) ensureVacant(body.classTermId(),body.semesterSubjectId(),0);
         int id=insert(db,"INSERT INTO teaching_assignment(teacher_user_id,class_term_id,semester_subject_id,is_active) VALUES(?,?,?,?)",
                 body.teacherUserId(),body.classTermId(),body.semesterSubjectId(),!Boolean.FALSE.equals(body.active()));
         return data(find(id));
@@ -98,9 +99,20 @@ public class TeachingController {
         if (body.active()==null) throw bad("Thiếu trạng thái phân công.");
         Assignment old=find(id);
         SchoolController.requireEditable(SchoolController.findSemester(db,old.semesterId(),true));
-        if (body.active()) teacher(old.teacherUserId());
+        if (body.active()) {
+            teacher(old.teacherUserId());
+            ensureVacant(old.classTermId(),old.semesterSubjectId(),id);
+        }
         db.update("UPDATE teaching_assignment SET is_active=? WHERE id=?",body.active(),id);
         return data(find(id));
+    }
+
+    private void ensureVacant(int room, int subject, int except) {
+        var active = db.queryForList("""
+                SELECT u.display_name FROM teaching_assignment a JOIN app_user u ON u.id=a.teacher_user_id
+                WHERE a.class_term_id=? AND a.semester_subject_id=? AND a.is_active AND a.id<>?
+                """,String.class,room,subject,except);
+        if (!active.isEmpty()) throw conflict("Môn này đã phân công cho "+String.join(", ",active)+". Hãy dừng phân công cũ trước.");
     }
 
     private void teacher(int id) {

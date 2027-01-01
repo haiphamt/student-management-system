@@ -136,11 +136,22 @@ public class AcademicWorkflow {
             c.put("eligibleStudentIds", eligible.getOrDefault(id, List.of()));
         }
         Semester semester = semester(semesterId, false);
-        var averages=AcademicReports.subjectScores(db,classId,subjectId,semester);
+        var roster=AcademicReports.classMarks(db,semesterId,classId,AcademicReports.asOf(semester,LocalDateTime.now(SCHOOL_TIME)));
+        var rules=db.queryForList("""
+                SELECT score_type_id scoreTypeId,type_name name,weight,best_count bestCount
+                FROM class_grading_rule WHERE class_term_id=? AND semester_subject_id=? ORDER BY score_type_id
+                """,classId,subjectId);
         for (var student:students) {
             int id=((Number)student.get("id")).intValue();
             student.put("studentCode",StudentCode.display(id));
-            student.put("subjectAverage",averages.get(id));
+            var marks = roster.marks().getOrDefault(id, Map.of());
+            var subject = List.of(new AcademicReports.Subject(subjectId,BigDecimal.ONE));
+            var result = AcademicReports.studentScore(subject, marks, semester.scale(), true, entryClosed(semester));
+            boolean exempt = roster.applicable(id,subject).isEmpty();
+            student.put("subjectAverage",exempt ? null : result.score());
+            student.put("finalized", result.finalized());
+            student.put("selected",marks.getOrDefault(subjectId,List.of()).stream()
+                    .filter(m -> m.bestCount()>0 && m.score()!=null).map(AcademicReports.Mark::sheetId).toList());
         }
         LocalDateTime now = LocalDateTime.now(SCHOOL_TIME);
         LocalDateTime cutoff = semester.gradeEntryDeadline();
@@ -149,10 +160,61 @@ public class AcademicWorkflow {
         long remaining = cutoff == null ? 0 : Duration.between(now, cutoff).toMillis();
         var missingRequired = AssessmentPlan.missing(db, semesterId, classId, semester.ends()).stream()
                 .filter(slot -> slot.subjectId() == subjectId).toList();
-        return record("students", students, "columns", columns, "missingRequired", missingRequired, "gradeEntryDeadline", semester.gradeEntryDeadline(),
+        return record("rules",rules,"requirements",AssessmentPlan.read(db,subjectId),"students", students, "columns", columns, "missingRequired", missingRequired, "gradeEntryDeadline", semester.gradeEntryDeadline(),
                 "deadlineReached", reached, "entryClosed", closed,
                 "entryOpen", "OPEN".equals(semester.status()) && !closed,
                 "gradeDeadlineRemainingMs", Math.max(remaining, 0));
+    }
+
+    public record RuleInput(int classTermId, int semesterSubjectId, Integer scoreTypeId, String name,
+                            BigDecimal weight, Integer bestCount, int attempts, LocalDate assessedOn) {}
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void configure(RuleInput input) {
+        var actor = access.require("GRADE_WRITE");
+        if (!Access.TEACHER.equals(actor.role())) throw Access.forbidden();
+        int room=input.classTermId(), subject=input.semesterSubjectId();
+        var term = semester(scope(room,subject),true);
+        access.requireTeaching(actor,room,subject);
+        openForGrades(term);
+        requireNumericSubject(subject);
+        if (input.weight()==null || input.weight().signum()<=0 || input.weight().scale()>3
+                || input.weight().compareTo(new BigDecimal("100000"))>=0)
+            throw bad("Hệ số phải dương, nhỏ hơn 100000 và có tối đa 3 chữ số thập phân.");
+        if (input.attempts()<1 || input.attempts()>AssessmentPlan.MAX_COLUMNS)
+            throw bad("Số lần kiểm tra phải từ 1 đến 30.");
+        Integer type = input.scoreTypeId();
+        if (type==null) {
+            String name=input.name()==null ? "" : input.name().strip();
+            if (name.isEmpty() || name.length()>100) throw bad("Nhập tên loại kiểm tra từ 1 đến 100 ký tự.");
+            // Reuse the catalogue key without publishing a teacher's type as a school default.
+            db.update("INSERT INTO score_type(name,weight,is_active) VALUES(?,?,FALSE) ON DUPLICATE KEY UPDATE id=id",
+                    name,input.weight());
+            type = db.queryForObject("SELECT id FROM score_type WHERE name=?",Integer.class,name);
+        }
+        String name=one("SELECT name FROM score_type WHERE id=?", (rs,i)->rs.getString(1), type);
+        int min=db.queryForObject("""
+                SELECT COALESCE(MAX(required_count),1) FROM assessment_requirement
+                WHERE semester_subject_id=? AND score_type_id=?
+                """,Integer.class,subject,type);
+        var existing=db.queryForList("""
+                SELECT column_no FROM score_sheet WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=?
+                """,Integer.class,room,subject,type);
+        if (existing.stream().anyMatch(n->n>input.attempts())) throw conflict("Không thể bỏ cột điểm đã tạo.");
+        Integer best=input.bestCount();
+        if (input.attempts()<min || best!=null && (best<min || best>input.attempts()))
+            throw bad("Cần lấy ít nhất "+min+" điểm và không vượt quá số lần kiểm tra.");
+        db.update("""
+                INSERT INTO class_grading_rule(class_term_id,semester_subject_id,score_type_id,type_name,weight,best_count)
+                VALUES(?,?,?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE
+                type_name=incoming.type_name,weight=incoming.weight,best_count=incoming.best_count
+                """,room,subject,type,name,input.weight(),best);
+        db.update("""
+                UPDATE score_sheet SET applied_weight=? WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=?
+                """,input.weight(),room,subject,type);
+        for(int number=1;number<=input.attempts();number++) {
+            if (!existing.contains(number)) create(new NewColumn(room,subject,type,number,input.assessedOn()));
+        }
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -165,8 +227,12 @@ public class AcademicWorkflow {
         requireNumericSubject(input.semesterSubjectId());
         if (input.columnNo()<=0 || input.assessedOn()==null || input.assessedOn().isBefore(semester.starts())
                 || input.assessedOn().isAfter(semester.ends())) throw bad("Chọn số cột và ngày kiểm tra trong học kỳ.");
-        var type = one("SELECT name,weight FROM score_type WHERE id=? AND is_active=TRUE", (rs,i) ->
-                Map.of("name",rs.getString(1),"weight",rs.getBigDecimal(2)), input.scoreTypeId());
+        var type = one("""
+                SELECT COALESCE(r.type_name,t.name),COALESCE(r.weight,t.weight) FROM score_type t
+                LEFT JOIN class_grading_rule r ON r.score_type_id=t.id AND r.class_term_id=? AND r.semester_subject_id=?
+                WHERE t.id=? AND (t.is_active=TRUE OR r.score_type_id IS NOT NULL)
+                """, (rs,i) ->
+                Map.of("name",rs.getString(1),"weight",rs.getBigDecimal(2)), input.classTermId(), input.semesterSubjectId(), input.scoreTypeId());
         if (db.queryForObject("""
                 SELECT COUNT(*) FROM score_sheet WHERE class_term_id=? AND semester_subject_id=? AND score_type_id=? AND column_no=?
                 """, Integer.class, input.classTermId(), input.semesterSubjectId(), input.scoreTypeId(), input.columnNo())>0) {
@@ -230,8 +296,21 @@ public class AcademicWorkflow {
         if (column.lockedAt()!=null) return;
         List<Integer> students = eligible(column);
         var entered = new HashSet<>(db.queryForList("SELECT student_id FROM score_entry WHERE score_sheet_id=?", Integer.class, sheet));
-        if (students.isEmpty() || !entered.equals(new HashSet<>(students))) {
-            throw conflict("Điền điểm cho tất cả học sinh có tên trong lớp tại ngày kiểm tra trước khi chốt.");
+        if (students.isEmpty() || entered.isEmpty()) throw conflict("Chưa có điểm để công bố.");
+        if (!entered.equals(new HashSet<>(students))) {
+            // An optional extra attempt need not be taken by pupils who already have enough published scores.
+            var covered = new HashSet<>(db.queryForList("""
+                    SELECT e.student_id FROM score_sheet current_sheet
+                    JOIN class_grading_rule r ON r.class_term_id=current_sheet.class_term_id
+                      AND r.semester_subject_id=current_sheet.semester_subject_id AND r.score_type_id=current_sheet.score_type_id
+                    JOIN score_sheet other ON other.class_term_id=r.class_term_id AND other.semester_subject_id=r.semester_subject_id
+                      AND other.score_type_id=r.score_type_id AND other.locked_at IS NOT NULL
+                    JOIN score_entry e ON e.score_sheet_id=other.id
+                    WHERE current_sheet.id=? AND r.best_count IS NOT NULL
+                    GROUP BY e.student_id,r.best_count HAVING COUNT(*)>=r.best_count
+                    """,Integer.class,sheet));
+            covered.addAll(entered);
+            if (!covered.containsAll(students)) throw conflict("Còn học sinh thiếu điểm bắt buộc. Hãy nhập đủ trước khi công bố.");
         }
         db.update("UPDATE score_sheet SET locked_at=?,locked_by_user_id=? WHERE id=?", LocalDateTime.now(),actor.id(),sheet);
     }
@@ -332,10 +411,20 @@ public class AcademicWorkflow {
     public Map<String, Object> ownGrades() {
         Actor actor=access.require("SELF_VIEW");
         if (!Access.STUDENT.equals(actor.role()) || actor.studentId()==null) throw Access.forbidden();
+        return studentHistory(actor.studentId());
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> historyForStudent(int pupil) {
+        access.requireStaff("STUDENT_VIEW");
+        return studentHistory(pupil);
+    }
+
+    private Map<String,Object> studentHistory(int pupil) {
         var student=db.query("SELECT id,name,gender,dob,address,email,admitted_on admittedOn,status FROM student WHERE id=? AND deleted_at IS NULL",
                 (rs,n)->record("id",rs.getInt("id"),"name",rs.getString("name"),"gender",rs.getString("gender"),
                         "dob",rs.getObject("dob",LocalDate.class),"address",rs.getString("address"),"email",rs.getString("email"),
-                        "admittedOn",rs.getObject("admittedOn",LocalDate.class),"status",rs.getString("status")),actor.studentId())
+                        "admittedOn",rs.getObject("admittedOn",LocalDate.class),"status",rs.getString("status")),pupil)
                 .stream().findFirst().orElseThrow(Access::forbidden);
         var now = LocalDateTime.now(SCHOOL_TIME);
         var classes = db.queryForList("""
@@ -347,25 +436,38 @@ public class AcademicWorkflow {
                 WHERE d.student_id=? AND s.status<>'PLANNED' AND
                 """ + SchoolResults.ACTIVE_AT_TERM_END_OR_NOW + """
                 ORDER BY sy.is_current DESC,sy.year DESC,s.term DESC,d.valid_from DESC
-                """, actor.studentId(), now, now);
+                """, pupil, now, now);
         for (var placement : classes) {
             int classId = ((Number) placement.get("classTermId")).intValue();
             int semesterId = ((Number) placement.get("semesterId")).intValue();
             var period = semester(semesterId, false);
             var at = AcademicReports.asOf(period, now);
-            var roster = AcademicReports.classMarks(db, semesterId, classId, at);
+            var roster = AcademicReports.classMarks(db, semesterId, classId, at, !entryClosed(period));
             placement.put("size",roster.names().size());
-            placement.put("subjects", ownClassSubjects(actor.studentId(), classId, semesterId, period, roster));
+            placement.put("attendance",db.queryForMap("""
+                    SELECT COUNT(*) recorded, SUM(status='EXCUSED') excused, SUM(status='UNEXCUSED') unexcused
+                    FROM student_attendance WHERE class_term_id=? AND student_id=? AND attendance_date<=?
+                    """,classId,pupil,at.toLocalDate()));
+            if ("CLOSED".equals(period.status())) {
+                placement.put("conduct",db.queryForList("""
+                        SELECT level,comment FROM student_conduct WHERE semester_id=? AND student_id=?
+                        """,semesterId,pupil).stream().findFirst().orElse(null));
+            }
+            placement.put("subjects", ownClassSubjects(pupil, classId, semesterId, period, roster));
         }
         return Map.of("student",student,"classes",classes,"grades",db.queryForList("""
-                SELECT sy.year,s.term+1 term,ms.subject_name subjectName,ss.applied_type_name scoreType,
-                    ss.column_no columnNo,e.score FROM score_entry e JOIN score_sheet ss ON ss.id=e.score_sheet_id
+                SELECT sy.year,s.term+1 term,ss.id sheetId,ss.class_term_id classTermId,ms.id subjectId,ms.subject_name subjectName,ss.applied_type_name scoreType,
+                    ss.column_no columnNo,e.score FROM score_sheet ss
+                JOIN class_detail d ON d.class_term_id=ss.class_term_id
+                    AND d.valid_from<DATE_ADD(ss.assessed_on, INTERVAL 1 DAY)
+                    AND (d.valid_to IS NULL OR d.valid_to>ss.assessed_on)
+                LEFT JOIN score_entry e ON e.score_sheet_id=ss.id AND e.student_id=d.student_id
                 JOIN semester_subject ms ON ms.id=ss.semester_subject_id JOIN semester s ON s.id=ms.semester_id
-                JOIN school_year sy ON sy.id=s.school_year_id WHERE e.student_id=? AND ms.is_active=TRUE
+                JOIN school_year sy ON sy.id=s.school_year_id WHERE d.student_id=? AND ms.is_active=TRUE AND s.status<>'PLANNED' AND ss.assessed_on<=DATE(TIMESTAMPADD(HOUR,7,UTC_TIMESTAMP()))
                   AND (ss.locked_at IS NOT NULL OR s.status='CLOSED'
                       OR s.grade_entry_deadline<=TIMESTAMPADD(HOUR,7,UTC_TIMESTAMP()))
                 ORDER BY sy.year DESC,s.term,ms.subject_name,ss.score_type_id,ss.column_no
-                """,actor.studentId()));
+                """,pupil));
     }
 
     private List<Map<String,Object>> ownClassSubjects(int pupil, int classId, int semesterId, Semester period,
@@ -396,6 +498,8 @@ public class AcademicWorkflow {
             subject.put("outcome", outcome);
             boolean qualitative = Boolean.TRUE.equals(subject.get("qualitative"));
             var columns = marks.getOrDefault(id, List.of());
+            subject.put("selected",columns.stream().filter(m -> m.bestCount()>0 && m.score()!=null)
+                    .map(AcademicReports.Mark::sheetId).toList());
             boolean scored = !columns.isEmpty() && columns.stream().allMatch(mark ->
                     mark.score() != null && !mark.uncreated() && (closed || mark.locked()));
             if (scored && !qualitative && outcome == null) {

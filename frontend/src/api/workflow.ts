@@ -34,8 +34,11 @@ export interface GradeColumn {
   eligibleStudentIds: number[];
   entries: Entry[];
 }
-export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode" | "studentCode"> { subjectAverage: number | null }
+export interface GradebookStudent extends Pick<Student, "id" | "name" | "sourceCode" | "studentCode"> { subjectAverage: number | null; selected: number[]; finalized: boolean }
+export interface GradeRule { scoreTypeId: number; name: string; weight: number; bestCount: number | null }
 export interface Gradebook {
+  rules: GradeRule[];
+  requirements: (Omit<GradeRule,"bestCount"> & { count: number })[];
   students: GradebookStudent[];
   columns: GradeColumn[];
   missingRequired?: { subjectId: number; scoreTypeId: number; number: number; name: string; weight: number }[];
@@ -89,12 +92,14 @@ export interface ReportDetails { threshold: number; students: ReportStudent[] }
 export interface ReportRow { classTermId: number; className: string; total: number; passed: number; rate: number | null; missing: number; exempt?: number }
 export interface Publication { id: number; publishedAt: string; previousPublicationId: number | null; changes: ChangeHistory[] }
 export interface Report extends ReportScope { ready: boolean; asOf: string; rows: ReportRow[]; publications: Publication[] }
-export interface PersonalGrade { year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number }
+export interface PersonalGrade { sheetId: number; classTermId: number; subjectId: number; year: string; term: number; subjectName: string; scoreType: string; columnNo: number; score: number | null }
 
 const root = "/v1/workflow";
 
 export const getWorkflow = () => read<WorkflowContext>(`${root}/context`);
 export const getGradebook = (scope: GradeScope) => read<Gradebook>(`${root}/gradebook`, scope);
+export const saveGradeRule = (body: GradeScope & { scoreTypeId?: number; name?: string; attempts: number; weight: number; bestCount?: number; assessedOn: string }) =>
+  update(`${root}/gradebook/rule`, body);
 export const addColumn = (body: GradeScope & { scoreTypeId: number; columnNo: number; assessedOn: string }) => create(`${root}/columns`, body);
 export const saveEntries = (id: number, entries: { studentId: number; score: number | null }[]) => update(`${root}/columns/${id}/entries`, { entries });
 export const lockColumn = (id: number) => create(`${root}/columns/${id}/lock`);
@@ -111,13 +116,19 @@ export const getReportDetails = (scope: ReportScope & { grade?: number }) =>
 export const publishReport = (scope: ReportScope) => create(`${root}/reports/publish`, scope);
 export const getPublication = (id: number) => read<Report & Publication>(`${root}/reports/publications/${id}`);
 export interface PersonalSubject {
+  selected: number[];
   id: number; name: string; qualitative: boolean; teachers: string[];
   average?: number; outcome?: "PASS" | "FAIL" | "EXEMPT";
 }
 export interface PersonalClass {
+  attendance?: { recorded: number; excused: number; unexcused: number };
+  conduct?: { level: "GOOD" | "FAIR" | "PASS" | "FAIL"; comment?: string };
+  classTermId: number;
   year: string; term: number; className: string; grade: number; size: number; homeroomTeacher: string | null;
   subjects: PersonalSubject[];
 }
 export const getPersonalGrades = () => read<{ student: Student; classes: PersonalClass[]; grades: PersonalGrade[] }>(`${root}/me/grades`);
+
+export const getStudentHistory = (id: number) => read<Awaited<ReturnType<typeof getPersonalGrades>>>(`${root}/students/${id}/history`);
 
 export const semesterLabel = (semester: SemesterOption) => `${semester.year} · Học kỳ ${semester.term}`;

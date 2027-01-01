@@ -33,7 +33,7 @@ export default function RulePreview({ semester, rules }: { semester: Semester; r
     {error && <Alert showIcon type="error" title={error} />}
     {impact && <>
       <Typography.Text strong>Điểm đạt môn {semester.subjectPassScore} → {rules.subjectPassScore} · Học kỳ {semester.termPassScore} → {rules.termPassScore}</Typography.Text>
-      <div>Tính trên {impact.total} học sinh theo BM5, giữ nguyên lịch và danh sách hiện tại. Điểm thiếu tính là 0. Bản đã phát hành được giữ nguyên.</div>
+      <div>Tính trên {impact.total} học sinh theo BM5, giữ nguyên lịch và danh sách hiện tại. Chưa tính trung bình khi còn thiếu điểm. Bản đã phát hành được giữ nguyên.</div>
       {!!impact.overCapacity.length && <Alert showIcon type="error" title={"Chưa thể lưu sĩ số tối đa " + rules.maxClassSize}
         description={"Các lớp vượt giới hạn và sĩ số hiện có gồm " + impact.overCapacity.join(", ")} />}
       {impact.outsideAge > 0 && <Alert showIcon type="warning"

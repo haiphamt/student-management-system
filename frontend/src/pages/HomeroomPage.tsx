@@ -66,7 +66,7 @@ export default function HomeroomPage({ annual = false, subjectsOnly = false }: {
   const confirm = can(actor, "YEAR_ASSESS_CONFIRM");
   const title = subjectsOnly ? "Đánh giá môn bằng nhận xét" : annual
     ? (staff ? "Kết quả xét cuối năm" : "Đánh giá và xét cuối năm")
-    : (staff ? "Phân công chủ nhiệm" : "Công tác chủ nhiệm");
+    : (staff ? "Phân công chủ nhiệm" : teacher ? "Công tác chủ nhiệm" : "Theo dõi chủ nhiệm");
   const rooms = catalog.value?.classes.filter((room) => {
     if (subjectsOnly) return catalog.value?.qualitativeClassIds?.includes(room.id);
     if (teacher && !room.homeroom) return false;
@@ -119,7 +119,7 @@ export default function HomeroomPage({ annual = false, subjectsOnly = false }: {
         children: <AnnualReview room={room} confirm={confirm} promote={can(actor, "ROSTER_WRITE")} /> },
     ]} />
       : <RoomDesk key={room.id} room={room} teachers={catalog.value?.teachers ?? []} teacher={teacher}
-        manage={can(actor, "TEACHING_WRITE")} assignmentOnly={staff} gradeWrite={can(actor, "GRADE_WRITE")}
+        manage={staff && can(actor, "TEACHING_WRITE")} assignmentOnly={staff} gradeWrite={can(actor, "GRADE_WRITE")}
         onChange={() => refresh((previous) => previous + 1)} />)}
   </PageCard>;
 }
@@ -130,7 +130,12 @@ function AnnualLearning({ roomId }: { roomId: number }) {
   const rows = review.value?.rows ?? [];
   const columns: ColumnsType<AcademicRow> = [...perPupil,
     { title: "Kết quả học tập", dataIndex: "learning", render: (level: AcademicRow["learning"]) => level ? levels[level] : "Chờ kết quả" },
-    { title: review.value?.confirmed ? "Danh hiệu" : "Danh hiệu dự kiến theo học tập", dataIndex: "award", render: (award: AcademicRow["award"]) => award ? awards[award] : "–" },
+    { title: "Xếp loại học tập (quy đổi)", render: (_, row: AcademicRow) =>
+      row.award === "EXCELLENT" ? "Xuất sắc" : row.learning
+        ? ({ GOOD: "Giỏi", FAIR: "Khá", PASS: "Trung bình", FAIL: "Yếu" } as const)[row.learning]
+        : "Chờ kết quả" },
+    { title: review.value?.confirmed ? "Danh hiệu" : "Danh hiệu dự kiến theo học tập", dataIndex: "award", render: (award: AcademicRow["award"], row) =>
+      award ? awards[award] : row.learning ? "Không có danh hiệu" : "Chờ kết quả" },
     { title: "Môn cần bổ sung", render: (_, row) => row.missing.join(", ") || "–" },
   ];
   return <>
@@ -274,7 +279,8 @@ function AnnualReview({ room, confirm, promote }: { room: Classroom; confirm: bo
     { title: "Rèn luyện", dataIndex: "conduct", render: (value) => labels[value] ?? "–" },
     { title: "Học tập", dataIndex: "learning", render: (value) => labels[value] ?? "–" },
     { title: "Kết quả xét", dataIndex: "result", render: (value) => <Tag color={value === "REVIEW" || value === "NOT_PROMOTED" ? "red" : "default"}>{labels[value]}</Tag> },
-    { title: "Danh hiệu", dataIndex: "award", render: (value: keyof typeof awards | null) => value == null ? "–" : awards[value] },
+    { title: "Danh hiệu", dataIndex: "award", render: (value: keyof typeof awards | null, row) =>
+      value ? awards[value] : row.learning ? "Không có danh hiệu" : "Chờ kết quả" },
     { title: "Đối chiếu", width: 220, render: (_, row) => row.missing.join(", ") ||
       (result?.exemptions[row.id]?.length ? `Miễn theo kế hoạch cá nhân: ${result.subjects
         .filter((item) => result.exemptions[row.id].includes(item.subjectId)).map((item) => item.subjectName).join(", ")}` : "–") },

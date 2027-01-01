@@ -14,6 +14,31 @@ class AcademicReportsTest {
     }
 
     @Test
+    void missingStudentsDoNotDecreasePassRateButZerosDo() {
+        var term = new AcademicWorkflow.Semester(1,null,null,"CLOSED",1,
+                new BigDecimal("5"),new BigDecimal("6"),"WEIGHTED_PER_SCORE",null);
+        var roster = new AcademicReports.ClassMarks(Map.of(1,"An",2,"Bình",3,"Chi"),
+                Map.of(1,Map.of(1,List.of(score("1","8",true))),
+                       2,Map.of(1,List.of(score("1","0",true)))), Map.of());
+        var result = AcademicReports.summarize(new AcademicReports.Room(1,"10A1"),
+                List.of(new AcademicReports.Subject(1,BigDecimal.ONE,"Toán")),term,roster,true,true);
+        assertEquals(new AcademicReports.ResultRow(1,"10A1",3,1,new BigDecimal("50.00"),1,0), result.row());
+        assertEquals(false,result.finalized());
+    }
+
+    @Test
+    void highestAttemptsArePerTypeWithStableTiesAndZeroIsARealScore() {
+        var a = new AcademicReports.Mark(1,1,BigDecimal.ONE,BigDecimal.ZERO,true,"TX1",false,1,2,1);
+        var b = new AcademicReports.Mark(1,1,BigDecimal.ONE,BigDecimal.TEN,true,"TX2",false,1,2,2);
+        var c = new AcademicReports.Mark(1,1,BigDecimal.ONE,BigDecimal.TEN,true,"TX3",false,1,2,3);
+        var d = new AcademicReports.Mark(1,1,BigDecimal.ONE,null,false,"TX4",false,1,2,4);
+        var exam = new AcademicReports.Mark(1,1,BigDecimal.ONE,BigDecimal.ONE,true,"GK");
+        assertEquals(List.of(b,c,exam), AcademicReports.counted(List.of(a,c,b,d,exam)));
+        assertEquals(List.of(b,a), AcademicReports.counted(List.of(a,b,d)));
+        assertEquals(null, AcademicReports.subjectAverage(AcademicReports.counted(List.of(a,d))));
+    }
+
+    @Test
     void rulePreviewUsesSeparateThresholdsAndRecalculatesRounding() {
         var subjects = List.of(new AcademicReports.Subject(1,BigDecimal.ONE,"Toán"));
         var current = new AcademicWorkflow.Semester(1,null,null,"OPEN",1,
@@ -35,22 +60,22 @@ class AcademicReportsTest {
     }
 
     @Test
-    void totalsUseZeroForMissingAssessmentAndForAMissingSubject() {
+    void totalsWaitForMissingAssessmentsAndSubjects() {
         var subjects = List.of(new AcademicReports.Subject(1, new BigDecimal("2")), new AcademicReports.Subject(2, BigDecimal.ONE));
         var columns = Map.of(1, List.of(score("1",null,false),score("2","9",false)));
-        assertEquals(new AcademicReports.StudentScore(new BigDecimal("4.0"),true,false),
+        assertEquals(new AcademicReports.StudentScore(null,true,false),
                 AcademicReports.studentScore(subjects,columns,1,false,false));
-        assertEquals(new AcademicReports.StudentScore(new BigDecimal("6.0"),true,true),
+        assertEquals(new AcademicReports.StudentScore(null,true,false),
                 AcademicReports.studentScore(subjects.subList(0,1),columns,1,true,true));
     }
 
     @Test
-    void missingAndPassingOverlapAtThresholdButAnEnteredZeroIsNotMissing() {
+    void missingCannotPassButAnEnteredZeroIsNotMissing() {
         var subjects = List.of(new AcademicReports.Subject(1, BigDecimal.ONE, "Toán"));
         var marks = Map.of(1, List.of(score("1","10",true),
                 new AcademicReports.Mark(1,1,BigDecimal.ONE,null,true,"Thường xuyên 2")));
         var result = AcademicReports.studentScore(subjects,marks,1,true,true);
-        assertEquals(new AcademicReports.StudentDetail(1,"10A1","HS000001","An",new BigDecimal("5.0"),true,true,
+        assertEquals(new AcademicReports.StudentDetail(1,"10A1","HS000001","An",null,false,true,
                         List.of("Toán — Thường xuyên 2"),List.of()),
                 AcademicReports.detail(1,"10A1","An",result,new BigDecimal("5"),subjects,marks,List.of()));
         var zero = Map.of(1, List.of(score("1","0",true)));
@@ -81,7 +106,7 @@ class AcademicReportsTest {
                 new AcademicReports.Subject(2,BigDecimal.ONE,"Văn"));
         var marks = Map.of(1,List.of(score("1","8",true)));
         var result = AcademicReports.studentScore(subjects,marks,1,false,true);
-        assertEquals(new AcademicReports.StudentDetail(1,"10A1","HS000001","An",new BigDecimal("4.0"),false,true,
+        assertEquals(new AcademicReports.StudentDetail(1,"10A1","HS000001","An",null,false,true,
                         List.of("Văn — chưa có cột áp dụng"),List.of()),
                 AcademicReports.detail(1,"10A1","An",result,new BigDecimal("5"),subjects,marks,List.of()));
     }

@@ -97,10 +97,11 @@ function PromotionForm({ plan, endpoint, onClose, onComplete }: Omit<DialogProps
     closable={!saving} keyboard={!saving} cancelText="Đóng" cancelButtonProps={{ disabled: saving }}
     okText={reviewed ? "Xác nhận xếp lớp" : "Kiểm tra danh sách"} confirmLoading={saving}
     okButtonProps={{ disabled: !!plan.targetIssue || !rows.length || rows.some((row) => !row.classId) }} onOk={() => void submit()}>
-    <p>Học kỳ I · {plan.schoolYear}{plan.suggestedClassId && ` · Lớp mặc định ${plan.suggestedClass}`}</p>
+    <p>Học kỳ I · {plan.schoolYear}{plan.suggestedClassId && ` · Lớp gợi ý ${plan.suggestedClass}`}</p>
+    <p>Chỉ xếp học sinh đã được xét lên lớp. Bạn có thể chọn lớp khác cùng khối cho từng em trước khi xác nhận.</p>
     {plan.targetIssue && <Alert type="warning" title={plan.targetIssue} action={<Link to="/school-years">Quản lý năm học</Link>} style={{ marginBottom: 12 }} />}
     {!plan.targetIssue && plan.suggestedClass && !plan.suggestedClassId && <Alert type="warning" style={{ marginBottom: 12 }}
-      title={`Chưa có lớp ${plan.suggestedClass}. Tạo lớp tại Quản lý năm học hoặc chọn lớp khác cho trường hợp ngoại lệ.`}
+      title={`Chưa có lớp ${plan.suggestedClass}. Tạo lớp tại Quản lý năm học hoặc chọn lớp khác cùng khối.`}
       action={<Link to="/school-years">Quản lý năm học</Link>} />}
     {error && <Alert type="error" title={error} style={{ marginBottom: 12 }} />}
     {invalid.size > 0 && <Alert type="error" title="Kiểm tra các dòng có lỗi trước khi xác nhận." style={{ marginBottom: 12 }} />}

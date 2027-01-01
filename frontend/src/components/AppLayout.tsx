@@ -196,7 +196,8 @@ export default function AppLayout({ admin = false }: { admin?: boolean }) {
           if ("path" in entry) {
             if (!showItem(entry)) return null;
             return renderLink(entry.path === "/homeroom" && actor.role === "ACADEMIC_STAFF"
-              ? { ...entry, label: "Phân công chủ nhiệm" } : entry);
+              ? { ...entry, label: "Phân công chủ nhiệm" } : entry.path === "/homeroom" && !teacher
+              ? { ...entry, label: "Theo dõi chủ nhiệm" } : entry);
           }
 
           const items = entry.items.filter(showItem).map((item) => {

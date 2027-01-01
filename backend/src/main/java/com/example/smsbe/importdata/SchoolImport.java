@@ -122,6 +122,8 @@ public class SchoolImport {
         private final Map<String, Teacher> teachers = new LinkedHashMap<>();
         private final Map<String, Account> accounts = new HashMap<>();
         private final Set<Ref> linkedStudents = new HashSet<>();
+        private record TeachingSlot(Ref classroom, Ref subject) {}
+        private final Set<TeachingSlot> occupied = new HashSet<>();
         private final Set<Assignment> assignments = new HashSet<>();
         private final Set<Object> seen = new HashSet<>();
 
@@ -193,7 +195,8 @@ public class SchoolImport {
                 accounts.put(codeKey(rs.getString(2)), new Account(ref, rs.getString(3), rs.getString(4), student));
                 if (student != null) linkedStudents.add(student);
             });
-            db.query("SELECT class_term_id,semester_subject_id,teacher_user_id FROM teaching_assignment", rs -> {
+            db.query("SELECT class_term_id,semester_subject_id,teacher_user_id,is_active FROM teaching_assignment", rs -> {
+                if (rs.getBoolean(4)) occupied.add(new TeachingSlot(classroomById.get(rs.getInt(1)), subjectById.get(rs.getInt(2))));
                 assignments.add(new Assignment(classroomById.get(rs.getInt(1)), subjectById.get(rs.getInt(2)),
                         accountById.get(rs.getInt(3))));
             });
@@ -522,7 +525,10 @@ public class SchoolImport {
                     "Giáo viên chưa có tài khoản khớp với danh sách.");
             var key = new Assignment(classroom.id(), subject.id(), account.id());
             unique(key, "Phân công giáo viên, lớp và môn học");
+            var slot = new TeachingSlot(classroom.id(), subject.id());
+            unique(slot, "Lớp và môn học trong học kỳ");
             if (assignments.contains(key)) return;
+            check(occupied.add(slot), "Môn này đã có giáo viên phụ trách trong lớp và học kỳ đã chọn.");
             editable(term);
             insert("INSERT INTO teaching_assignment(teacher_user_id,class_term_id,semester_subject_id) VALUES(?,?,?)",
                     () -> args(account.id().id, classroom.id().id, subject.id().id));

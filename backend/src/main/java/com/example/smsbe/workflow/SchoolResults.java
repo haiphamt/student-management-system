@@ -370,10 +370,12 @@ public class SchoolResults {
         }, semesterId);
         var marks = new LinkedHashMap<GradeKey, List<Mark>>();
         if (!roster.isEmpty()) db.query("""
-                SELECT DISTINCT ss.id,d.student_id,c.id room_id,ss.semester_subject_id,ss.applied_weight,e.score,
-                    ss.locked_at IS NOT NULL locked
+                SELECT DISTINCT ss.id,d.student_id,c.id room_id,ss.semester_subject_id,COALESCE(r.weight,ss.applied_weight),e.score,
+                    ss.locked_at IS NOT NULL locked,ss.score_type_id,r.best_count
                 FROM class_detail d JOIN class_term c ON c.id=d.class_term_id
                 JOIN score_sheet ss ON ss.class_term_id=c.id
+                LEFT JOIN class_grading_rule r ON r.class_term_id=c.id AND r.semester_subject_id=ss.semester_subject_id
+                    AND r.score_type_id=ss.score_type_id
                 LEFT JOIN score_entry e ON e.score_sheet_id=ss.id AND e.student_id=d.student_id
                 WHERE c.semester_id=? AND (? IS NULL OR d.student_id=?)
                   AND d.valid_from<=? AND (d.valid_to IS NULL OR d.valid_to>?)
@@ -386,7 +388,8 @@ public class SchoolResults {
             var placing = roster.get(pupilId);
             if (placing != null && placing.roomId() == roomId && subjectById.containsKey(subjectId) && !subjectById.get(subjectId).qualitative()) {
                 marks.computeIfAbsent(new GradeKey(pupilId, roomId, subjectId), ignored -> new ArrayList<>())
-                        .add(new Mark(pupilId, subjectId, rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7)));
+                        .add(new Mark(pupilId, subjectId, rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7),
+                                null,false,rs.getInt(8),rs.getInt(9),rs.getInt(1)));
             }
         }, semesterId, studentId, studentId, at, at, at.toLocalDate());
 
@@ -399,7 +402,7 @@ public class SchoolResults {
             int subjectId = key.semesterSubjectId();
             if (missingSlots.getOrDefault(key.roomId(), Set.of()).contains(subjectId)) return;
             var score = AcademicReports.studentScore(List.of(new Subject(subjectId, BigDecimal.ONE)),
-                    Map.of(subjectId, columns), semester.scale(), true, entryClosed);
+                    Map.of(subjectId, AcademicReports.counted(columns)), semester.scale(), true, entryClosed);
             if (!score.missing() && score.finalized()) {
                 scores.computeIfAbsent(key.studentId(), ignored -> new LinkedHashMap<>())
                         .put(subjectById.get(subjectId).subjectId(), score.score());

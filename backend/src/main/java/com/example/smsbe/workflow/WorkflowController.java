@@ -25,6 +25,15 @@ public class WorkflowController {
         this.reports=reports;
     }
 
+    @GetMapping("/students/{id}/history")
+    public ResponseWrapper<?> historyForStudent(@PathVariable int id) { return ok(grades.historyForStudent(id)); }
+
+    @PutMapping("/gradebook/rule")
+    public ResponseWrapper<?> configure(@RequestBody AcademicWorkflow.RuleInput rule) {
+        grades.configure(rule);
+        return ok(null);
+    }
+
     @GetMapping("/context")
     public ResponseWrapper<?> context() {return ok(grades.context());}
 

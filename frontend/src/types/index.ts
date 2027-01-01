@@ -80,6 +80,7 @@ export interface ClassDetail {
   id: number;
   student: Student;
   isAvailable: boolean;
+  removalBlocked?: string | null;
 }
 
 export interface ClassTerm {

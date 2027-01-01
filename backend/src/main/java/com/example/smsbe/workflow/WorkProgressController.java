@@ -39,7 +39,9 @@ class WorkProgressController {
     @GetMapping
     @Transactional(readOnly = true)
     ResponseWrapper<Progress> progress(@RequestParam int semesterId) {
-        access.requireStaff("REPORT_VIEW");
+        var actor = access.requireStaff("REPORT_VIEW");
+        if (!"ACADEMIC_STAFF".equals(actor.role()) || !actor.permissions().contains("SCHOOL_VIEW"))
+            throw Access.forbidden();
         var semester = workflow.semester(semesterId, false);
         var at = AcademicReports.asOf(semester, java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
         var rooms = db.query("""

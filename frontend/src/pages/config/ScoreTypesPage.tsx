@@ -1,4 +1,5 @@
 import { Alert, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tooltip, message } from "antd";
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { addScoreType, deleteScoreType, getScoreTypes, updateScoreType } from "../../api/config";
 import { problem } from "../../api/requests";
@@ -46,6 +47,10 @@ export default function ScoreTypesPage() {
     <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       {data.error && <Alert title={data.error} type="error" showIcon
         action={<Button onClick={() => setRevision((value) => value + 1)}>Thử lại</Button>} />}
+      {actor?.role === "TEACHER" && can(actor,"GRADE_WRITE") && <p>
+        Đây là hệ số mặc định của trường. Vào <Link to="/transcript">Bảng điểm môn học</Link>, chọn lớp và môn,
+        rồi chọn <strong>Cách tính và chọn điểm cao nhất</strong> để đặt hệ số, loại kiểm tra và số lần riêng của lớp.
+      </p>}
       <p>Điểm trung bình môn = Tổng (điểm × hệ số) / Tổng hệ số.</p>
       {writable && <Button type="primary" disabled={!data.value} onClick={() => open(null)}>Thêm loại kiểm tra</Button>}
       {!data.error && <Table<ScoreType> rowKey="id" loading={data.loading} dataSource={data.value}

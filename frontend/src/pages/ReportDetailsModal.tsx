@@ -6,7 +6,7 @@ import SlipLink from "../components/SlipLink";
 import { useRemote } from "../components/useRemote";
 
 export type ReportFilter = "total" | "passed" | "failed" | "missing" | "exempt";
-const outcome = (s: ReportStudent) => s.score == null ? "Miễn" : s.passed ? "Đạt" : "Chưa đạt";
+const outcome = (s: ReportStudent) => s.missing ? "Thiếu điểm" : s.score == null ? "Miễn" : s.passed ? "Đạt" : "Chưa đạt";
 const scoreFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const unranked = "Chưa xếp hạng";
 
@@ -32,7 +32,7 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
   const students = value?.students ?? [];
   const passed = students.filter(s => s.passed).length;
   const missing = students.filter(s => s.missing).length;
-  const exempt = students.filter(s => s.score == null).length;
+  const exempt = students.filter(s => s.score == null && !s.missing).length;
   const showWaived = students.some(s => s.exemptSubjects?.length);
   const changed = value && (exempt !== (row.exempt ?? 0) || students.length !== row.total || passed !== row.passed || missing !== row.missing);
   const showRank = semesterSubjectId == null && row.classTermId > 0;
@@ -52,7 +52,7 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
   const keyword = search.trim().toLocaleLowerCase("vi");
   const filtered = ordered.filter(s => {
     if (group === "passed" && !s.passed) return false;
-    if (group === "exempt" && s.score != null) return false;
+    if (group === "exempt" && (s.score != null || s.missing)) return false;
     if (group === "failed" && (s.passed || s.score == null)) return false;
     if (group === "missing" && !s.missing) return false;
     return (s.studentCode + " " + s.name).toLocaleLowerCase("vi").includes(keyword);
@@ -77,7 +77,7 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
           onChange={next => { setGroup(next); setPage(1); }} options={[
             { value: "total", label: `Tất cả (${students.length})` },
             { value: "passed", label: `Đạt (${passed})` },
-            { value: "failed", label: `Chưa đạt (${students.length - passed - exempt})` },
+            { value: "failed", label: `Chưa đạt (${students.length - passed - exempt - missing})` },
             ...(exempt ? [{ value: "exempt" as const, label: `Miễn (${exempt})` }] : []),
             { value: "missing", label: `Thiếu điểm (${missing})` },
           ]} />
@@ -108,7 +108,7 @@ export default function ReportDetailsModal({ row, filter, scope, yearId, grade, 
             <SlipLink yearId={yearId} semesterId={semesterId} studentId={s.studentId} /> },
         ]} />
       {missing > 0 && <Typography.Text type="secondary">
-        Điểm thiếu được tính là 0 khi tổng kết. Học sinh thiếu điểm vẫn có thể đạt nếu điểm trung bình đủ ngưỡng.
+        Học sinh thiếu điểm chưa được tính trung bình và chưa tính vào tỷ lệ đạt.
       </Typography.Text>}
     </>}
   </Modal>;

@@ -1,4 +1,4 @@
-import { Alert, Button, Col, Empty, Form, Modal, Popconfirm, Select, Space, Table, message } from "antd";
+import { Alert, Button, Col, Empty, Form, Modal, Popconfirm, Select, Space, Table, Tooltip, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useState } from "react";
 import dayjs from "dayjs";
@@ -14,6 +14,7 @@ import SchoolClassFilters from "../components/SchoolClassFilters";
 import { useRemote } from "../components/useRemote";
 import { useSchoolClasses } from "../components/useSchoolClasses";
 import { displayStudentCode, GENDER_LABEL, type ClassDetail } from "../types";
+import PromotionDialog from "./PromotionDialog";
 import MultiRosterImportDialog from "./MultiRosterImportDialog";
 import UnassignedStudentsDialog from "./UnassignedStudentsDialog";
 
@@ -40,6 +41,7 @@ export default function ClassListPage() {
   const [keyword, setKeyword] = useState("");
   const [busy, setBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [promotionOpen,setPromotionOpen] = useState(false);
   const [unassignedOpen, setUnassignedOpen] = useState(() => query.get("unassigned") === "true");
   const [multiImportOpen, setMultiImportOpen] = useState(false);
   const [file, setFile] = useState<File>();
@@ -58,11 +60,11 @@ export default function ClassListPage() {
   const target = useRemote(targetSemester != null ? loadTarget : null, "Không tải được lớp đích");
   const ready = classId != null && term != null;
   const roster = useRemote(ready ? loadRoster : null, "Không tải được danh sách lớp", revision);
-  const editable = catalog.semester != null && catalog.semester.status !== "CLOSED";
+  const editable = catalog.semester != null && catalog.semester.status !== "CLOSED" && !dayjs(catalog.semester.endDate).isBefore(dayjs(), "day");
   const students = useRemote(semesterId != null && write && studentView ? loadStudents : null, "Không tải được học sinh chưa xếp lớp", revision);
   const yearOptions = catalog.years.value?.map((r) => ({ value: r.id, label: r.year }));
   const classOptions = catalog.classes.value?.map((r) => ({ value: r.id, label: r.name }));
-  const targets = target.value?.map((r) => ({ value: r.id, label: r.name }));
+  const targets = target.value?.filter(r => r.grade?.grade === roster.value?.aclass.grade?.grade).map((r) => ({ value: r.id, label: r.name }));
   const rosterError = catalog.years.error ?? catalog.semesters.error ?? catalog.classes.error ?? roster.error ?? students.error;
 
   async function perform(action: () => Promise<unknown>, onDone: () => void, failure: string) {
@@ -117,7 +119,15 @@ export default function ClassListPage() {
     { title: "Giới tính", render: (_, item) => GENDER_LABEL[item.student.gender] },
     { title: "Email", dataIndex: ["student", "email"] },
     { title: "Địa chỉ", dataIndex: ["student", "address"] },
-    ...(write ? [{ title: "Hành động", render: (_: unknown, item: ClassDetail) => <Popconfirm title="Xóa học sinh khỏi danh sách lớp?" onConfirm={() => perform(() => removeClassDetail(item.id), () => reload("Đã xóa khỏi danh sách"), "Không xóa được học sinh khỏi lớp")}><Button danger type="link" size="small" disabled={busy}>Xóa</Button></Popconfirm> }] : []),
+    ...(write ? [{ title: "Hành động", render: (_: unknown, item: ClassDetail) => {
+      const reason = item.removalBlocked || (!editable ? "Học kỳ đã kết thúc" : !item.isAvailable ? "Phân lớp đã kết thúc" : "");
+      if (reason) return <Tooltip title={reason}><span><Button type="link" size="small" disabled>Gỡ khỏi lớp</Button></span></Tooltip>;
+      return <Popconfirm title="Gỡ học sinh khỏi lớp?" description="Hồ sơ sẽ trở về danh sách chưa xếp lớp của học kỳ này."
+        okText="Gỡ khỏi lớp" cancelText="Hủy" disabled={busy}
+        onConfirm={() => perform(() => removeClassDetail(item.id), () => reload("Đã gỡ khỏi lớp"), "Không thể gỡ học sinh")}>
+        <Button danger type="link" size="small" disabled={busy}>Gỡ khỏi lớp</Button>
+      </Popconfirm>;
+    } }] : []),
   ];
 
   const full = roster.value && catalog.semester && roster.value.aclass.total >= catalog.semester.maxClassSize;
@@ -142,12 +152,16 @@ export default function ClassListPage() {
         {write && studentView && semesterId != null && <Button onClick={() => {
           setUnassignedOpen(true);
           if (query.has("unassigned")) setQuery((previous) => { const next = new URLSearchParams(previous); next.delete("unassigned"); return next; }, { replace: true });
-        }}>Học sinh chưa xếp lớp</Button>}
+        }}>Học sinh chưa xếp lớp{!keyword && students.value ? " (" + students.value.totalItems + ")" : ""}</Button>}
         {ready && write && <Button type="primary" disabled={busy} onClick={() => { setFile(undefined); setImportOpen(true); }}>Nhập Excel</Button>}
         {write && semesterId != null && <Button type={ready ? "default" : "primary"}
           disabled={busy || catalog.semester?.status === "CLOSED" || !catalog.classes.value?.length}
           onClick={() => setMultiImportOpen(true)}>Xếp nhiều lớp từ Excel</Button>}
-        {ready && write && <Button disabled={busy} onClick={() => { copyForm.resetFields(); setCopyOpen(true); }}>Sao chép lớp</Button>}
+        {ready && write && term === 1 && <Button disabled={busy} onClick={() => { copyForm.resetFields(); if (term === 1) copyForm.setFieldsValue({ yearId: year, term: 2 }); setCopyOpen(true); }}>Sao chép sang HK2</Button>}
+        {ready && write && term === 2 && (roster.value?.aclass.grade?.grade ?? 12) < 12 &&
+          <Button onClick={() => setPromotionOpen(true)}>Xếp lớp năm sau</Button>}
+        {promotionOpen && classId != null && <PromotionDialog classId={classId} onClose={() => setPromotionOpen(false)}
+          onComplete={total => { setPromotionOpen(false); reload(`Đã xếp lớp năm sau cho ${total} học sinh`); }} />}
         {ready && <Button disabled={!roster.value} onClick={() => window.print()}>In danh sách</Button>}
       </Space>}
     </div>
@@ -181,11 +195,12 @@ export default function ClassListPage() {
     </Modal>
     <Modal className="sms-form-dialog" title="Sao chép lớp sang học kỳ khác" open={copyOpen} okText="Xem trước" cancelText="Hủy" onCancel={() => setCopyOpen(false)} onOk={() => copyForm.submit()} confirmLoading={busy} forceRender>
       {(targetSemesters.error || target.error) && <Alert type="error" showIcon title={targetSemesters.error || target.error} />}
+      <p>Để chuyển từ học kỳ 1 sang học kỳ 2, chọn lớp cùng khối. Để lên khối mới, vào Báo cáo → Kết quả xét cuối năm → Kết quả xét lên lớp.</p>
       <Form<CopyTarget> form={copyForm} layout="vertical" size="large" onFinish={scanCopy}>
-        <Form.Item name="yearId" label="Năm học đích" rules={[{ required: true }]}><Select options={yearOptions} onChange={() => copyForm.setFieldsValue({ classId: undefined, term: undefined })} /></Form.Item>
+        <Form.Item name="yearId" label="Năm học đích" rules={[{ required: true }]}><Select disabled options={yearOptions} onChange={() => copyForm.setFieldsValue({ classId: undefined, term: undefined })} /></Form.Item>
         <Form.Item name="term" label="Học kỳ đích" rules={[{ required: true }]}>
           <Select disabled={targetYear == null} loading={targetSemesters.loading} onChange={() => copyForm.setFieldValue("classId", undefined)}
-            options={targetSemesters.value?.filter((item) => targetYear !== year || item.term !== term)
+            options={targetSemesters.value?.filter((item) => item.term === 2)
               .map((item) => ({ value: item.term, label: `Học kỳ ${item.term}` }))} />
         </Form.Item>
         <Form.Item name="classId" label="Lớp đích" rules={[{ required: true }]}><Select disabled={targetTerm == null} loading={target.loading} options={targets} /></Form.Item>
